@@ -20,7 +20,7 @@
 
 ## 📖 项目简介
 
-**PojavBounceNew** 是 [LiquidBounce NextGen](https://github.com/CCBlueX/LiquidBounce) 在 Android 平台的适配版本。项目基于 **Rubbishy-Liquidbounce-NextGen For Android** 以及 **LiquidBounce NextGen 0.40.1** 开发，旨在让最新版 LiquidBounce 在安卓设备上流畅运行。
+**PojavBounceNew** 是 [LiquidBounce NextGen](https://github.com/CCBlueX/LiquidBounce) 在 Android 平台的适配版本。项目基于 **Rubbishy-Liquidbounce-NextGen For Android** 以及 **LiquidBounce NextGen 0.43.1** 开发，旨在让最新版 LiquidBounce 在安卓设备上流畅运行。
 
 ### 🌟 核心特性
 
@@ -41,7 +41,7 @@
 | **Seagdo** (Bilibili) | 75% | Android 适配 · 功能移植，功能skid，与修复增强 · 项目维护 |
 | **Geda6** | 1% | 功能测试 · Bug 修复 |
 
-> 开发工具：DeepSeekV4Pro,GLM-5.2等 AI 辅助编程
+> 开发工具：DeepSeekV4.1flash-1017/1214，GLM5.3， AI 辅助编程
 
 ---
 
@@ -55,7 +55,7 @@
    - FoldCraft Launcher
 
 2. 确保启动器中已安装：
-   - **Minecraft Java Edition** 26.3（1.21.x）
+   - **Minecraft Java Edition** 26.3
    - **Fabric Loader** 0.19.5+
    - **Fabric API** 0.160.5+
    - **Fabric Language Kotlin** （必须安装！）
