@@ -27,6 +27,7 @@ import com.viaversion.viaversion.protocols.v1_16_1to1_16_2.packet.ServerboundPac
 import com.viaversion.viaversion.protocols.v1_21_2to1_21_4.packet.ServerboundPackets1_21_4;
 import com.viaversion.viaversion.protocols.v1_9_1to1_9_3.packet.ServerboundPackets1_9_3;
 import net.ccbluex.liquidbounce.utils.inventory.InventoryManager;
+import net.minecraft.world.inventory.ContainerInput;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -44,6 +45,9 @@ public abstract class MixinPacketWrapper {
 
     @Shadow
     public abstract <T> T get(Type<T> type, int index) throws InformativeException;
+
+    @Shadow
+    public abstract <T> void set(Type<T> type, int index, @Nullable T value) throws InformativeException;
 
     @SuppressWarnings("rawtypes")
     @Inject(method = "scheduleSendToServer", at = @At("HEAD"), cancellable = true)
@@ -64,13 +68,22 @@ public abstract class MixinPacketWrapper {
         /*
           Handles old protocol version of {@link ServerboundContainerClickPacket} (containerId = 0)
 
-          https://github.com/ViaVersion/ViaFabricPlus/blob/e7a6c9d193e278120942a805f14201048ceb43ff/src/main/java/com/viaversion/viafabricplus/injection/mixin/features/interaction/container_clicking/MixinMultiPlayerGameMode.java#L79
+          https://github.com/ViaVersion/ViaFabricPlus/blob/8f96c699edc97db8a3fc58c1533e8cf41dd46aaf/src/main/java/com/viaversion/viafabricplus/injection/mixin/features/v1_21_4/MixinMultiPlayerGameMode.java#L91-L92
          */
         if (packetType == ServerboundPackets1_16_2.CONTAINER_CLICK && this.get(Types.BYTE, 0) == 0
             || packetType == ServerboundPackets1_21_4.CONTAINER_CLICK && this.get(Types.VAR_INT, 0) == 0) {
             // Note: this doesn't cover all handlers of PacketEvent
-            InventoryManager.onClickOccurs();
             InventoryManager.INSTANCE.setInventoryOpenServerSide(true);
+        }
+
+        // Up to 1.16.4, the server's click returns an empty stack for SWAP, CLONE and PICKUP_ALL,
+        // while ViaFabricPlus sends the slot item, triggering a container resync on non-empty slots.
+        if (packetType == ServerboundPackets1_16_2.CONTAINER_CLICK) {
+            int mode = this.get(Types.VAR_INT, 0);
+            if (mode == ContainerInput.SWAP.ordinal() || mode == ContainerInput.CLONE.ordinal()
+                || mode == ContainerInput.PICKUP_ALL.ordinal()) {
+                this.set(Types.ITEM1_13_2, 0, null);
+            }
         }
     }
 

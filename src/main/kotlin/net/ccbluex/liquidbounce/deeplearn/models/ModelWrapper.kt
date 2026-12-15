@@ -73,8 +73,28 @@ abstract class ModelWrapper<I, O>(
     @Volatile
     private var closed = false
 
+    /** PojavBounceNew (Android): 是否可用 DJL 原生引擎预测; false 时走 [predictFallback] */
+    @Volatile
+    private var loaded = false
+
+    protected fun setLoaded(loaded: Boolean) {
+        this.loaded = loaded
+    }
+
+    /**
+     * PojavBounceNew (Android): 无原生引擎时的纯 Java 回退预测 (参考 0.37.1)。
+     * 返回 null 表示必须使用 DJL predictor。
+     */
+    @Suppress("UNUSED_PARAMETER")
+    protected open fun predictFallback(input: I): O? = null
+
     @Throws(TranslateException::class)
     fun predict(input: I): O {
+        // 【FIX AI 转头】Android 纯 Java 回退模型优先 (不依赖 DJL 引擎是否可用)
+        if (!loaded) {
+            predictFallback(input)?.let { return it }
+        }
+
         require(DeepLearningEngine.isInitialized) { "DeepLearningEngine is not initialized" }
 
         return lock.read {
@@ -83,7 +103,7 @@ abstract class ModelWrapper<I, O>(
         }
     }
 
-    fun train(features: FloatArray, labels: FloatArray) {
+    open fun train(features: FloatArray, labels: FloatArray) {
         require(DeepLearningEngine.isInitialized) { "DeepLearningEngine is not initialized" }
 
         require(features.isNotEmpty()) { "Features and labels must not be empty" }
@@ -125,13 +145,15 @@ abstract class ModelWrapper<I, O>(
         lock.write {
             check(!closed) { "Model '$name' is closed" }
             model.load(stream)
+            loaded = true
         }
     }
 
-    fun load(path: Path) {
+    open fun load(path: Path) {
         lock.write {
             check(!closed) { "Model '$name' is closed" }
             model.load(path, "tf")
+            loaded = true
         }
     }
 
@@ -148,7 +170,7 @@ abstract class ModelWrapper<I, O>(
         }
     }
 
-    fun save(path: Path) {
+    open fun save(path: Path) {
         model.save(path, "tf")
     }
 

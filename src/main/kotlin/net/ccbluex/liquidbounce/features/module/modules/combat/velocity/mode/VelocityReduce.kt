@@ -62,6 +62,9 @@ import net.minecraft.world.phys.Vec3
  * Attack Reduce
  */
 object VelocityReduce : VelocityMode("Reduce") {
+    // GP (Add+): 减免门控
+    internal val onlyWhenTargeted by boolean("OnlyWhenTargeted", true)
+    internal val chance by int("Chance", 45, 0..100, "%")
 
     private val attackCount by intRange("AttackCount", 3..3, 0..20)
     private val lagTargetRange by floatRange("LagTargetRange", 2f..6f, 0f..20f)
@@ -247,9 +250,7 @@ object VelocityReduce : VelocityMode("Reduce") {
 
         if (packet.isLocalPlayerDamage()) {
             receiveDamage = true
-        }
-
-        if (packet.isLocalPlayerVelocity() && receiveDamage) {
+        } else if (packet.isLocalPlayerVelocity() && receiveDamage) {
             receiveDamage = false
             if (player.isUsingItem || ModuleScaffold.running) return@handler
 

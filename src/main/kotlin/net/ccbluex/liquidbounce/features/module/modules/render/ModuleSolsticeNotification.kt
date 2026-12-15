@@ -69,6 +69,52 @@ object ModuleSolsticeNotification : ClientModule(
     private val fontSize by float("Font Size", 8f, 8f..20f)
     private val rightMargin by float("Right Margin", 10f, 0f..40f)
     private val bottomMargin by float("Bottom Margin", 10f, 0f..40f)
+
+    // ------------------------------------------------------------ 【NEW】自定义位置 (HUD 编辑器拖拽)
+    @Suppress("unused")
+    private val customPosition by boolean("Custom Position", false)
+    @Suppress("unused")
+    private val posX by float("Pos X", 0f, 0f..2000f)
+    @Suppress("unused")
+    private val posY by float("Pos Y", 0f, 0f..1200f)
+
+    fun previewPos(screenW: Int, screenH: Int): FloatArray =
+        if (customPosition) floatArrayOf(posX, posY)
+        else floatArrayOf(screenW - 220f - rightMargin, screenH - 110f - bottomMargin)
+
+    fun previewScale(): Float = fontSize / 8f
+
+    /**
+     * 【NEW】HUD 编辑器用的真实预览尺寸。
+     * 之前固定 220×110，跟实际卡片(宽取 max(200·s, 50+文本宽)、高 = 文字行高 + 30·s)差得很远，
+     * 编辑器里那个框比真卡大片。这里按模块自己渲染时用的公式算。
+     */
+    fun previewSize(): FloatArray {
+        val scaleF = fontSize / 8f
+        val sampleW = mc.font.width("PojavBounceNew") * (fontSize / 9f)
+        val w = max(200f * scaleF, 50f + sampleW)
+        val h = mc.font.lineHeight * (fontSize / 9f) + 30f * scaleF
+        return floatArrayOf(w, h)
+    }
+
+    fun applyPreviewScale(scale: Float) {
+        @Suppress("UNCHECKED_CAST")
+        (get().firstOrNull { it.name == "Font Size" } as? net.ccbluex.liquidbounce.config.types.RangedValue<Float>)
+            ?.set((scale * 8f).coerceIn(8f, 20f))
+    }
+
+    fun applyPreviewDrag(x: Int, y: Int) {
+        val vx = get().firstOrNull { it.name == "Pos X" } as? net.ccbluex.liquidbounce.config.types.RangedValue<*>
+        val vy = get().firstOrNull { it.name == "Pos Y" } as? net.ccbluex.liquidbounce.config.types.RangedValue<*>
+        @Suppress("UNCHECKED_CAST")
+        (vx as? net.ccbluex.liquidbounce.config.types.RangedValue<Float>)?.set(x.toFloat().coerceIn(0f, 2000f))
+        @Suppress("UNCHECKED_CAST")
+        (vy as? net.ccbluex.liquidbounce.config.types.RangedValue<Float>)?.set(y.toFloat().coerceIn(0f, 1200f))
+        get().firstOrNull { it.name == "Custom Position" }?.let { v ->
+            @Suppress("UNCHECKED_CAST")
+            (v as net.ccbluex.liquidbounce.config.types.Value<Boolean>).set(true)
+        }
+    }
     private val animSpeed by float("Anim Speed", 5f, 1f..15f)
     private val defaultDuration by float("Default Duration", 3f, 1f..15f)
     private val cornerRadius by float("Corner Radius", 5f, 0f..16f)
@@ -81,8 +127,10 @@ object ModuleSolsticeNotification : ClientModule(
         GRADIENT("Gradient"),
         /** Random: 每条通知随机颜色 (创建时生成, 不闪烁) */
         RANDOM("Random"),
+        /** 【NEW】Fade: 1~7 色随时间循环渐变 (开启/关闭各一组颜色) */
+        FADE("Fade"),
     }
-    private val colorMode by enumChoice("Color Mode", NotifColorMode.CUSTOM)
+    private val colorMode by enumChoice("Color Mode", NotifColorMode.FADE)
 
     // —— Custom 模式: 开启/关闭两色 ——
     private val customEnabledColor by color("Enabled Color", Color4b(0x22, 0x44, 0xCC, 255))   // 深蓝
@@ -92,6 +140,25 @@ object ModuleSolsticeNotification : ClientModule(
     // —— GRADIENT 模式: 进度条左右两色 ——
     private val gradientLeft by color("Gradient Left", Color4b(0xE9, 0xA8, 0xBC, 255))
     private val gradientRight by color("Gradient Right", Color4b(0x6E, 0xC8, 0xF1, 255))
+
+    // —— 【NEW】FADE 模式: 1~7 色随时间循环渐变 (开启/关闭各一组) ——
+    private val fadeColorCount by int("Fade Color Count", 3, 1..7)
+    // 开启模块时通知的渐变色 (默认 红-橙-白)
+    private val fadeOnColor1 by color("On Color 1", Color4b(0xFF, 0x30, 0x30, 255))
+    private val fadeOnColor2 by color("On Color 2", Color4b(0xFF, 0x99, 0x00, 255))
+    private val fadeOnColor3 by color("On Color 3", Color4b(0xFF, 0xFF, 0xFF, 255))
+    private val fadeOnColor4 by color("On Color 4", Color4b(0xFF, 0xFF, 0xFF, 255))
+    private val fadeOnColor5 by color("On Color 5", Color4b(0xFF, 0xFF, 0xFF, 255))
+    private val fadeOnColor6 by color("On Color 6", Color4b(0xFF, 0xFF, 0xFF, 255))
+    private val fadeOnColor7 by color("On Color 7", Color4b(0xFF, 0xFF, 0xFF, 255))
+    // 关闭模块时通知的渐变色 (默认 蓝-粉-白)
+    private val fadeOffColor1 by color("Off Color 1", Color4b(0x00, 0x78, 0xFF, 255))
+    private val fadeOffColor2 by color("Off Color 2", Color4b(0xFF, 0x69, 0xB4, 255))
+    private val fadeOffColor3 by color("Off Color 3", Color4b(0xFF, 0xFF, 0xFF, 255))
+    private val fadeOffColor4 by color("Off Color 4", Color4b(0xFF, 0xFF, 0xFF, 255))
+    private val fadeOffColor5 by color("Off Color 5", Color4b(0xFF, 0xFF, 0xFF, 255))
+    private val fadeOffColor6 by color("Off Color 6", Color4b(0xFF, 0xFF, 0xFF, 255))
+    private val fadeOffColor7 by color("Off Color 7", Color4b(0xFF, 0xFF, 0xFF, 255))
 
     // ==================== Glow (对齐 ArrayList 写法, 默认值一致) ====================
     private val glowEnabled by boolean("Glow", true)
@@ -270,7 +337,35 @@ object ModuleSolsticeNotification : ClientModule(
             }
             NotifColorMode.GRADIENT -> gradientLeft
             NotifColorMode.RANDOM -> n.randomColor
+            NotifColorMode.FADE -> {
+                // 【NEW】随时间循环渐变: 开启→On 色板, 关闭→Off 色板
+                val time = (System.currentTimeMillis() % 1000000L) / 1000f
+                val palette = if (n.toggleState == false) fadeOffPalette() else fadeOnPalette()
+                fadeCycleColor(palette, time, 2.0f)
+            }
         }
+    }
+
+    /** FADE 模式: 前 N 色板 */
+    private fun fadeOnPalette(): List<Color4b> = listOf(
+        fadeOnColor1, fadeOnColor2, fadeOnColor3, fadeOnColor4,
+        fadeOnColor5, fadeOnColor6, fadeOnColor7,
+    )
+
+    private fun fadeOffPalette(): List<Color4b> = listOf(
+        fadeOffColor1, fadeOffColor2, fadeOffColor3, fadeOffColor4,
+        fadeOffColor5, fadeOffColor6, fadeOffColor7,
+    )
+
+    /** 颜色随时间在 [colors] 前N色间平滑循环: 红→橙→白→红→... */
+    private fun fadeCycleColor(colors: List<Color4b>, timeSec: Float, secondsPerSegment: Float): Color4b {
+        val count = fadeColorCount.coerceIn(1, colors.size)
+        if (count == 1) return colors[0]
+        val phase = (timeSec / secondsPerSegment.coerceAtLeast(0.1f)) % count
+        val idx = phase.toInt().coerceIn(0, count - 1)
+        val frac = phase - idx
+        val next = (idx + 1) % count
+        return lerpColor(colors[idx], colors[next], frac)
     }
 
     private fun textH() = mc.font.lineHeight * (fontSize / 9f)
@@ -421,7 +516,8 @@ object ModuleSolsticeNotification : ClientModule(
         }
 
         // 2) 只对仍可见的通知算堆叠目标（slide>0.05），从下往上。原地遍历, 不分配列表
-        var stackY = screenH - bottomMargin
+        // 【NEW】HUD 编辑器拖拽的自定义位置 (Custom Position + Pos X/Y)
+        var stackY = if (customPosition) posY else screenH - bottomMargin
         for (n in notifications) {
             if (n.slide <= 0.05f) continue
             n.targetY = stackY
@@ -445,7 +541,8 @@ object ModuleSolsticeNotification : ClientModule(
             val boxW = max(200f * scaleF, 50f + notifW(n))
             val boxH = boxHP
 
-            val beginX = screenW - boxW - rightMargin
+            // 【NEW】自定义位置: Pos X 作为卡片左缘
+            val beginX = if (customPosition) posX else screenW - boxW - rightMargin
             val endX = screenW + 8f
             // 入场：从右滑入；关闭：向右下（东南）滑出
             val x = lerp(endX, beginX, n.slide)
@@ -482,7 +579,8 @@ object ModuleSolsticeNotification : ClientModule(
                 when (colorMode) {
                     // Custom: 单色填充 (开启深蓝/关闭紫/默认色, 调色板可调)
                     // Random: 单色填充 (通知创建时预生成的随机色)
-                    NotifColorMode.CUSTOM, NotifColorMode.RANDOM -> drawProgressFill(
+                    // Fade: 单色填充 (主题色已按时间循环渐变, 见 themedColorFor)
+                    NotifColorMode.CUSTOM, NotifColorMode.RANDOM, NotifColorMode.FADE -> drawProgressFill(
                         ctx, x, boxTop, boxBottom, boxW, fillW, cornerRadius, aMul, 1e5f,
                     ) { cLeft }
 

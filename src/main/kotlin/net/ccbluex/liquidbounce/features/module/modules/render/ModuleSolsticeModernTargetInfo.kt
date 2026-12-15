@@ -55,6 +55,29 @@ init { enabled = true }
     private val targetInfoX by int("Position X", 500, 0..2000)
     private val targetInfoY by int("Position Y", 266, 0..1200)
     private val uiScale by float("UI Scale", 1f, 0.5f..2f)
+
+    // ------------------------------------------------------------ 【NEW】HUD 编辑器
+    fun previewPos(): FloatArray = floatArrayOf(targetInfoX.toFloat(), targetInfoY.toFloat())
+
+    fun applyPreviewDrag(x: Int, y: Int) {
+        @Suppress("UNCHECKED_CAST")
+        (get().firstOrNull { it.name == "Position X" } as? net.ccbluex.liquidbounce.config.types.RangedValue<Int>)
+            ?.set(x.coerceIn(0, 2000))
+        @Suppress("UNCHECKED_CAST")
+        (get().firstOrNull { it.name == "Position Y" } as? net.ccbluex.liquidbounce.config.types.RangedValue<Int>)
+            ?.set(y.coerceIn(0, 1200))
+    }
+
+    fun previewScale(): Float = uiScale
+
+    /** 【NEW】HUD 编辑器预览尺寸：面板基准 190×80 跟着 UI Scale 变。 */
+    fun previewSize(): FloatArray = floatArrayOf(190f * uiScale, 80f * uiScale)
+
+    fun applyPreviewScale(scale: Float) {
+        @Suppress("UNCHECKED_CAST")
+        (get().firstOrNull { it.name == "UI Scale" } as? net.ccbluex.liquidbounce.config.types.RangedValue<Float>)
+            ?.set(scale.coerceIn(0.5f, 2f))
+    }
     private val fontSize by int("Font Size", 11, 8..20)
 
     // —— 功能 ——
@@ -147,7 +170,7 @@ init { enabled = true }
         val segmentTime = time / themeColors.size
         val seg = (angle / segmentTime).toInt().coerceIn(0, themeColors.size - 1)
         val t = (angle / segmentTime - seg).coerceIn(0f, 1f)
-        return themeColors[seg].interpolateTo(themeColors[(seg + 1) % themeColors.size], t.toDouble())
+        return themeColors[seg].interpolateTo(themeColors[(seg + 1) % themeColors.size], t)
     }
 
     /* ============================= 绘制工具 ============================= */
@@ -362,7 +385,7 @@ init { enabled = true }
             if (border) {
                 ctx.drawRoundedRect(
                     x, y, x + panelW, y + panelH, rr,
-                    Color4b.TRANSPARENT, borderColor, borderWidth,
+                    Color4b.TRANSPARENT, null, borderColor, borderWidth,
                 )
             }
 

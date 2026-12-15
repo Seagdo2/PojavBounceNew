@@ -151,7 +151,7 @@ class NativePanel(
         val logicalBodyHeight = liveBodyHeight()
         val bh = (logicalBodyHeight * collapseAnim).toInt().coerceAtLeast(0)
         val h = HEADER_HEIGHT + bh
-        GuiRender2D.dropShadow(gfx, x, y, WIDTH, h, RADIUS, ClickGuiPalette.PANEL_SHADOW)
+        GuiRender2D.dropShadow(gfx, x, y, WIDTH, h, RADIUS, ClickGuiPalette.PANEL_SHADOW, spread = 9)
 
         // header (fully rounded when no body is visible since it IS the whole
         // panel; when a body follows, square off the header's bottom corners

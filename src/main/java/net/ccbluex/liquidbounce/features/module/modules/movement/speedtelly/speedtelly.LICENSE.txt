@@ -1,0 +1,24 @@
+SpeedTelly module — ported from "Speed Telly Mod" 1.7.7
+=======================================================
+
+Original work: Speed Telly Mod (sprintbridge) 1.7.7
+Author:        DanielAtias
+License:       GPL-3.0-only
+Source:        speed-telly-26.3.zip (user-supplied upstream source)
+
+This port keeps the upstream algorithm classes in ./core/ (BridgeCycle,
+ClickCadence, SpeedPitch, TurnPath, FlatLine) as direct copies with only the
+Java package declaration changed, and rewrites the outer driver against this
+client's module/event model.
+
+Because the original is GPL-3.0-only, this module (and the binary it is
+compiled into) is distributed under the same terms. Copyright and attribution
+of the original author are retained.
+
+Differences from upstream, stated honestly:
+  * Upstream drives SprintBridge from a render-frame hook at 400 samples/tick,
+    plus ClutchFinish / SpeedFinish / FlatStrokePlanner / OpeningLedge /
+    LandingPreview. This client has no equivalent render-frame hook, so the
+    outer driver runs on server+client ticks and spreads the same cadence over
+    a tick, i.e. lower sampling resolution than upstream. The state machine,
+    cadence tables, pitch curve and turn path are byte-for-byte identical.

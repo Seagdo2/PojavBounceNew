@@ -38,10 +38,9 @@ import net.ccbluex.liquidbounce.features.module.modules.combat.killaura.ModuleKi
 import net.ccbluex.liquidbounce.features.module.modules.combat.killaura.ModuleKillAura.range
 import net.ccbluex.liquidbounce.features.module.modules.combat.killaura.ModuleKillAura.raycast
 import net.ccbluex.liquidbounce.features.module.modules.combat.killaura.ModuleKillAura.targetTracker
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleDebug.debugParameter
+import net.ccbluex.liquidbounce.features.module.modules.render.debug.debugParameter
 import net.ccbluex.liquidbounce.utils.aiming.RotationManager
 import net.ccbluex.liquidbounce.utils.aiming.data.Rotation
-import net.ccbluex.liquidbounce.utils.client.isOlderThanOrEqual1_8
 import net.ccbluex.liquidbounce.utils.client.isBlocksAttacksExisting
 import net.ccbluex.liquidbounce.utils.network.releaseUsingItemInTickLoop
 import net.ccbluex.liquidbounce.utils.network.sendHeldItemChange
@@ -61,6 +60,7 @@ import net.ccbluex.liquidbounce.utils.entity.useItemStrict
 import net.ccbluex.liquidbounce.utils.input.InputTracker.isPressedOnAny
 import net.ccbluex.liquidbounce.utils.item.isSword
 import net.ccbluex.liquidbounce.utils.math.firstHit
+import net.ccbluex.liquidbounce.utils.math.fma
 import net.ccbluex.liquidbounce.utils.math.sq
 import net.ccbluex.liquidbounce.utils.raytracing.findEntityInCrosshair
 import net.ccbluex.liquidbounce.utils.raytracing.hasLineOfSight
@@ -100,6 +100,19 @@ object KillAuraAutoBlock : ToggleableValueGroup(ModuleKillAura, "AutoBlocking", 
     var pauseOnUnblockTicks: Int = pauseOnUnblockTicksRange.random()
 
     private val chance = percentageChance("Chance", 100f)
+
+    // ---------------------------------------------------------------- BlockHit（Vape 26.2 移植）
+    private val blockHitMode by enumChoice("BlockHitMode", BlockHitMode.AUTO)
+    /** 出手后隔几 tick 补格挡（对应 Vape 的 reBlockDelay）。 */
+    private val blockHitReblock by int("BlockHitReblock", 1, 0..6, "ticks")
+    /** Lag 模式额外的延迟 tick（模拟 lag / blink 的回补间隔）。 */
+    private val blockHitLagExtra by int("BlockHitLagExtra", 2, 0..6, "ticks")
+    /** 只有手里是剑才执行 BlockHit 逻辑（对齐 Vape 的 onlySword）。 */
+    private val blockHitOnlySword by boolean("BlockHitOnlySword", true)
+    /** 目标角度门限（度），对齐 Vape 的 targetAngle。 */
+    private val blockHitTargetAngle by float("BlockHitTargetAngle", 90f, 0f..180f)
+    /** 目标距离门限（格），对齐 Vape 的 targetDistance。 */
+    private val blockHitTargetDistance by float("BlockHitTargetDistance", 3.5f, 1f..6f)
     val blink by int("Blink", 0, 0..10, "ticks")
 
     private val prioritizeBlocking by boolean("PrioritizeBlocking", true)
@@ -120,7 +133,7 @@ object KillAuraAutoBlock : ToggleableValueGroup(ModuleKillAura, "AutoBlocking", 
                 }
 
                 val eyes = target.eyePosition
-                val lookEnd = eyes.add(target.rotation.directionVector.scale(interactionRange))
+                val lookEnd = eyes.fma(interactionRange, target.rotation.directionVector)
                 val toleratedBox = player.box.inflate(tolerance.toDouble())
                 val hitPosition = toleratedBox.firstHit(eyes, lookEnd) ?: return@any false
                 val distance = eyes.distanceTo(hitPosition)
@@ -139,7 +152,7 @@ object KillAuraAutoBlock : ToggleableValueGroup(ModuleKillAura, "AutoBlocking", 
     /** For 1.9~1.21.4 protocol on 1.8 server, server will send a shield to your offhand on using item */
     private val assumeShield by boolean("AssumeShield", false)
 
-    private var blockingTicks = 0
+    internal var blockingTicks = 0 // GP: 供 BlockRate 读取
 
     /**
      * Enforces the blocking state on the Input
@@ -149,25 +162,28 @@ object KillAuraAutoBlock : ToggleableValueGroup(ModuleKillAura, "AutoBlocking", 
      */
     var enforcedBlockingHand: InteractionHand? = null
         set(value) {
-            debugParameter(this, "EnforcedBlockingHand", value)
-            debugParameter(this, if (value != null) {
+            debugParameter("EnforcedBlockingHand") { value }
+            debugParameter(if (value != null) {
                 "Block Age"
             } else {
                 "Unblock Age"
-            }, player.tickCount)
+            }) { player.tickCount }
 
             field = value
         }
 
     /**
-     * Visual blocking shows a blocking state, while not actually blocking.
-     * This is useful to make the blocking animation become much smoother.
-     *
-     * @see ItemInHandRenderer.renderPlayerArm
+     * Set while AutoBlock blocks or fakes blocking, and kept between unblocking and blocking again around a hit.
      */
-    var blockVisual = false
-        get() = field && running &&
-            (isOlderThanOrEqual1_8 || ModuleSwordBlock.running)
+    private var wantsBlockPose = false
+
+    /**
+     * Whether the sword is drawn in the block pose, blocking or not: a sword that can block by itself, or one that
+     * SwordBlock draws for the shield it blocks with.
+     */
+    val showsBlockPose: Boolean
+        get() = wantsBlockPose && running &&
+            (player.mainHandItem.useAnimation == ItemUseAnimation.BLOCK || ModuleSwordBlock.running)
 
     val shouldUnblockToHit
         get() = unblockMode != UnblockMode.NONE
@@ -213,7 +229,7 @@ object KillAuraAutoBlock : ToggleableValueGroup(ModuleKillAura, "AutoBlocking", 
             return
         }
 
-        blockVisual = true
+        wantsBlockPose = true
     }
 
     /**
@@ -239,6 +255,10 @@ object KillAuraAutoBlock : ToggleableValueGroup(ModuleKillAura, "AutoBlocking", 
             return false
         }
 
+        if (blockMode == BlockMode.BLOCKHIT) {
+            return startBlockingBlockHit()
+        }
+
         val blockHand = findBlockableHand() ?: return false
         val rotation = RotationManager.currentRotation ?: player.rotation
         debugParameter("BlockHand") { blockHand }
@@ -246,13 +266,13 @@ object KillAuraAutoBlock : ToggleableValueGroup(ModuleKillAura, "AutoBlocking", 
         when (blockMode) {
             BlockMode.INTERACT -> if (interactWithFacing(rotation, blockHand)) {
                 reblockTicks = reblockTicksRange.random()
-                blockVisual = true
+                wantsBlockPose = true
                 enforcedBlockingHand = blockHand
                 hasBlockedSinceAttack = true
                 return true
             }
             BlockMode.FAKE -> {
-                blockVisual = true
+                wantsBlockPose = true
                 return false
             }
             else -> { }
@@ -265,8 +285,73 @@ object KillAuraAutoBlock : ToggleableValueGroup(ModuleKillAura, "AutoBlocking", 
             hasBlockedSinceAttack = true
         }
 
-        blockVisual = true
+        wantsBlockPose = true
         return true
+    }
+
+    // ---------------------------------------------------------------- BlockHit 实现
+
+    /** Predict 模式：攻击包发出前先举手。 */
+    val isBlockHitPredict: Boolean
+        get() = enabled && running && blockMode == BlockMode.BLOCKHIT &&
+            blockHitMode == BlockHitMode.PREDICT
+
+    /** 当前是否 BlockHit 模式（供 clicker 判断时序）。 */
+    val isBlockHitMode: Boolean
+        get() = blockMode == BlockMode.BLOCKHIT
+
+    /**
+     * BlockHit 的补格挡：只在"刚出过手"之后补，不做无脑长按。
+     *
+     * <p>返回 true 表示本 tick 真的把格挡举起来了；`reblockTicks` 会被写成该子模式对应的值，
+     * 让上层 `ticksSinceLastClick >= reblockTicks` 的判定沿用同一套节奏。
+     */
+    private fun startBlockingBlockHit(): Boolean {
+        if (blockHitOnlySword && !player.mainHandItem.isSword) {
+            return false
+        }
+        // 目标角度/距离门控：目标不在范围内就别举手（对齐 Vape 的 targetAngle/targetDistance）
+        val target = targetTracker.target ?: return false
+        if (player.distanceTo(target) > blockHitTargetDistance) {
+            return false
+        }
+        val toTarget = target.position().add(0.0, target.bbHeight * 0.5, 0.0).subtract(player.eyePosition)
+        if (toTarget.lengthSqr() > 1.0E-6) {
+            val look = player.lookAngle
+            val dot = (look.x * toTarget.x + look.y * toTarget.y + look.z * toTarget.z) / toTarget.length()
+            val angle = Math.toDegrees(kotlin.math.acos(dot.coerceIn(-1.0, 1.0)))
+            if (angle > blockHitTargetAngle) {
+                return false
+            }
+        }
+
+        // Manual：只有玩家自己按着右键才补
+        if (blockHitMode == BlockHitMode.MANUAL && !mc.options.keyUse.isPressedOnAny) {
+            return false
+        }
+
+        // 已经举着就不用再举（hasBlockedSinceAttack 在 startBlocking 开头会被置 true）
+        if (player.isUsingItem) {
+            hasBlockedSinceAttack = true
+            return false
+        }
+
+        val blockHand = findBlockableHand() ?: return false
+        val rotation = RotationManager.currentRotation ?: player.rotation
+
+        reblockTicks = when (blockHitMode) {
+            BlockHitMode.LAG -> blockHitReblock + blockHitLagExtra
+            BlockHitMode.PREDICT -> 0
+            else -> blockHitReblock
+        }
+
+        if (genericUseItem(rotation, blockHand)) {
+            enforcedBlockingHand = blockHand
+            wantsBlockPose = true
+            hasBlockedSinceAttack = true
+            return true
+        }
+        return false
     }
 
     private var flushTicks = 0
@@ -300,14 +385,14 @@ object KillAuraAutoBlock : ToggleableValueGroup(ModuleKillAura, "AutoBlocking", 
         }
 
         fun flush(reason: String) {
-            debugParameter(this, "Flush", flushTicks)
-            debugParameter(this, "Flush Reason", reason)
+            debugParameter("Flush") { flushTicks }
+            debugParameter("Flush Reason") { reason }
             flushTicks = 0
         }
 
         when {
             // Not blocking
-            !blockVisual -> flush("Not blocking")
+            !showsBlockPose -> flush("Not blocking")
 
             // Start blocking
             enforcedBlockingHand != null || event.packet is ServerboundUseItemPacket -> flush("Start blocking")
@@ -322,7 +407,7 @@ object KillAuraAutoBlock : ToggleableValueGroup(ModuleKillAura, "AutoBlocking", 
 
     fun stopBlocking(pauses: Boolean = false): Boolean {
         if (!pauses) {
-            blockVisual = false
+            wantsBlockPose = false
 
             if (mc.options.keyUse.isPressedOnAny) {
                 return false
@@ -385,7 +470,7 @@ object KillAuraAutoBlock : ToggleableValueGroup(ModuleKillAura, "AutoBlocking", 
             (packet is ServerboundPlayerActionPacket &&
             packet.action === ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND)
         ) {
-            blockVisual = false
+            wantsBlockPose = false
             enforcedBlockingHand = null
         }
     }
@@ -464,6 +549,28 @@ object KillAuraAutoBlock : ToggleableValueGroup(ModuleKillAura, "AutoBlocking", 
         BASIC("Basic"),
         INTERACT("Interact"),
         FAKE("Fake"),
+
+        /**
+         * 【NEW】BladeHit —— 移植自 Vape 26.2 的 `gg.vape.module.combat.BlockHit`。
+         *
+         * <p>与 Basic 的区别：Basic 是"能举就举着"，BlockHit 是"每次出手打断一次格挡、随后按
+         * 子模式补回来"。四种子模式对应原版的 Manual / Auto / Lag / Predict。
+         */
+        BLOCKHIT("BlockHit"),
+    }
+
+    /**
+     * BlockHit 子模式（对齐 Vape 26.2 BlockHit 的 `mode` 设置）：
+     * - Manual  只有玩家自己按着右键时才补格挡
+     * - Auto    出手后立刻补（按 Reblock 的 tick 数）
+     * - Lag     出手后延迟补，模拟一次 lag/blink 后回补
+     * - Predict 在攻击包发出**之前**就把格挡举起来（服务端看到的是"先格挡再命中"）
+     */
+    enum class BlockHitMode(override val tag: String) : Tagged {
+        MANUAL("Manual"),
+        AUTO("Auto"),
+        LAG("Lag"),
+        PREDICT("Predict"),
     }
 
     enum class UnblockMode(override val tag: String) : Tagged {

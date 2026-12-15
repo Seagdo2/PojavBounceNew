@@ -7,30 +7,39 @@ jdk = "25"
 # Check these on https://fabricmc.net/versions.html
 # https://mods.upcraft.dev/dev/versions
 minecraft = "26.3"
-fabric-loom = "1.17-SNAPSHOT"
+fabric-loom = "1.19-SNAPSHOT"
 fabric-loader = "0.19.5"
 fabric-loaderMin = "0.18.4"
-fabric-api = "0.160.5+26.3"
+fabric-api = "0.165.0+26.3"
 
-# mcef
-mcef = "3.5.0-26.3-SNAPSHOT"
+# PojavBounceNew (Android): mcef 编译依赖
+mcef = "3.4.0-26.2"
+
+# https://github.com/CCBlueX/gametest
+gametest-harness = "2.0.0+26.3"
+
+# https://github.com/CCBlueX/Minecraft-Agent
+minecraft-agent = "1.0.0-SNAPSHOT"
+minecraft-agent-26-3 = "1.0.0+26.3-SNAPSHOT"
 
 # MinecraftAuth (CCBlueX fork of RaphiMC/MinecraftAuth)
 minecraftauth = "5.0.3-SNAPSHOT"
+# https://github.com/CCBlueX/axochat/tree/main/client
+axochat-client = "1.2.0"
 # TheAltening
 thealtening = "4.1.0"
 # https://mvnrepository.com/artifact/com.squareup.retrofit2/retrofit
 retrofit = "3.0.0"
 # djl
-djl = "0.38.0"
+djl = "0.27.0"
 # https://mvnrepository.com/artifact/com.squareup.okhttp3/okhttp
-okhttp = "5.5.0"
+okhttp = "5.5.1"
 
-ktor = "3.6.0"
+ktor = "3.6.1"
 semver4j = "3.1.0"
 ahocorasick = "0.6.3"
-fastutil4k = "0.2.9"
-discord-ipc = "-SNAPSHOT"
+fastutil4k = "0.2.10"
+discord-ipc = "1.0.0"
 
 # Recommended mods
 modmenu = "21.0.0"
@@ -42,6 +51,9 @@ viafabricplus = "5.1.1"
 # Mods for compatibility test (runtime only)
 immediatelyFast = "1.17.1+26.3-fabric"
 iris = "1.11.7+26.3-fabric"
+# Game tests of AutoBuild's Schematic mode (-PgameTestSchematics)
+litematica = "0.29.1"
+malilib = "0.30.2"
 
 # Kotlin
 # https://kotlinlang.org/releases.html
@@ -62,7 +74,7 @@ lwjgl = "3.4.3"
 # Other plugins
 detekt = "2.0.0-alpha.6"
 gradleGitProperties = "4.0.1"
-dokka = "2.2.0"
+dokka = "2.3.0"
 nodeGradle = "7.1.0"
 
 [libraries]
@@ -78,19 +90,26 @@ lwjgl-egl = { group = "org.lwjgl", name = "lwjgl-egl", version.ref = "lwjgl" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-coroutines = { group = "com.squareup.okhttp3", name = "okhttp-coroutines", version.ref = "okhttp" }
 minecraftauth = { group = "net.ccbluex", name = "MinecraftAuth", version.ref = "minecraftauth" }
+axochat-client = { group = "net.ccbluex", name = "axochat-client", version.ref = "axochat-client" }
 thealtening = { group = "com.thealtening.api", name = "api", version.ref = "thealtening" }
 retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
 retrofit-converter-gson = { group = "com.squareup.retrofit2", name = "converter-gson", version.ref = "retrofit" }
 retrofit-converter-scalars = { group = "com.squareup.retrofit2", name = "converter-scalars", version.ref = "retrofit" }
 mcef = { group = "net.ccbluex", name = "mcef", version.ref = "mcef" }
+gametest-harness = { group = "net.ccbluex", name = "gametest-harness", version.ref = "gametest-harness" }
+minecraft-agent-common = { group = "net.ccbluex", name = "minecraft-agent-common", version.ref = "minecraft-agent" }
+minecraft-agent-adapter = { group = "net.ccbluex", name = "minecraft-agent-adapter", version.ref = "minecraft-agent-26-3" }
+minecraft-agent-fabric = { group = "net.ccbluex", name = "minecraft-agent-fabric", version.ref = "minecraft-agent-26-3" }
 semver4j = { group = "com.vdurmont", name = "semver4j", version.ref = "semver4j" }
 ahocorasick = { group = "org.ahocorasick", name = "ahocorasick", version.ref = "ahocorasick" }
 fastutil4k-extensionsOnly = { group = "net.ccbluex", name = "fastutil4k-extensions-only", version.ref = "fastutil4k" }
 fastutil4k-moreCollections = { group = "net.ccbluex", name = "fastutil4k-more-collections", version.ref = "fastutil4k" }
-discord-ipc = { group = "com.github.CCBlueX", name = "discord-ipc", version.ref = "discord-ipc" }
+discord-ipc = { group = "net.ccbluex", name = "discord-ipc", version.ref = "discord-ipc" }
 
 djl-api = { group = "ai.djl", name = "api", version.ref = "djl" }
 djl-pytorch = { group = "ai.djl.pytorch", name = "pytorch-engine", version.ref = "djl" }
+# PojavBounceNew (Android): TFLite 引擎 (手机端深度学习, 参考 0.37.1)
+djl-tflite = { group = "ai.djl.tflite", name = "tflite-engine", version = "0.27.0" }
 #djl-mxnet = { group = "ai.djl.mxnet", name = "mxnet-engine", version.ref = "djl" }
 #djl-tensorflow = { group = "ai.djl.tensorflow", name = "tensorflow-engine", version.ref = "djl" }
 
@@ -115,6 +134,8 @@ exploitPreventer-api = { group = "com.nikoverflow", name = "exploit-preventer-ap
 exploitPreventer = { group = "maven.modrinth", name = "exploitpreventer", version.ref = "exploit_preventer_mod" }
 immediatelyFast = { group = "maven.modrinth", name = "ImmediatelyFast", version.ref = "immediatelyFast" }
 iris = { group = "maven.modrinth", name = "iris", version.ref = "iris" }
+litematica = { group = "maven.modrinth", name = "litematica", version.ref = "litematica" }
+malilib = { group = "maven.modrinth", name = "malilib", version.ref = "malilib" }
 
 [plugins]
 fabric-loom = { id = "net.fabricmc.fabric-loom", version.ref = "fabric-loom" }
@@ -127,3 +148,8 @@ nodeGradle = { id = "com.github.node-gradle.node", version.ref = "nodeGradle" }
 [bundles]
 okhttp = ["okhttp", "okhttp-coroutines"]
 retrofit = ["retrofit", "retrofit-converter-gson", "retrofit-converter-scalars"]
+minecraft-agent = [
+    "minecraft-agent-common",
+    "minecraft-agent-adapter",
+    "minecraft-agent-fabric",
+]

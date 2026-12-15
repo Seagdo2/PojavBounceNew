@@ -19,7 +19,6 @@
 package net.ccbluex.liquidbounce.features.command.commands.client.marketplace
 
 import net.ccbluex.liquidbounce.api.models.marketplace.MarketplaceItem
-import net.ccbluex.liquidbounce.api.models.marketplace.MarketplaceItemStatus
 import net.ccbluex.liquidbounce.features.command.CommandException
 import net.ccbluex.liquidbounce.features.command.arguments.ClientStringArgumentType
 import net.ccbluex.liquidbounce.features.command.brigadier.CmdI18n
@@ -27,15 +26,15 @@ import net.ccbluex.liquidbounce.features.command.brigadier.CmdLiteralScope
 import net.ccbluex.liquidbounce.features.command.brigadier.get
 import net.ccbluex.liquidbounce.features.marketplace.MarketplaceManager
 import net.ccbluex.liquidbounce.features.marketplace.NoCompatibleRevisionException
+import net.ccbluex.liquidbounce.features.marketplace.autoconfig.MarketplaceConfigs.address
 import net.ccbluex.liquidbounce.features.marketplace.installWithDependencies
 import net.ccbluex.liquidbounce.utils.client.chat
 import net.ccbluex.liquidbounce.utils.client.logger
 import net.ccbluex.liquidbounce.utils.client.regular
 import net.ccbluex.liquidbounce.utils.client.variable
+import net.ccbluex.liquidbounce.utils.text.joinToText
+import net.minecraft.network.chat.ComponentUtils.DEFAULT_SEPARATOR
 
-/**
- * Subscribe to marketplace item
- */
 object MarketplaceSubscribeCommand {
 
     fun CmdLiteralScope.subscribe() {
@@ -50,32 +49,21 @@ object MarketplaceSubscribeCommand {
 
     private suspend fun CmdI18n.subscribe(input: String) {
         val item = marketplaceItem(input)
-        val itemId = item.id
-
-        if (MarketplaceManager.isSubscribed(itemId)) {
-            chat(regular(t("subscribe.alreadySubscribed", variable(itemId.toString()))))
+        if (MarketplaceManager.isSubscribed(item.id)) {
+            chat(regular(t("subscribe.alreadySubscribed", variable(item.address))))
             return
         }
 
-        val installed = runCatching {
-            // An item named by its id can still be pending
-            if (item.status != MarketplaceItemStatus.ACTIVE) {
-                throw CommandException(t("error.itemPending"))
-            }
+        val installed = runCatching { installedWith(item) }
+            .getOrElse { e -> throw CommandException(failureText(e, item.address)) }
 
-            installedWith(item)
-        }.getOrElse { e -> throw CommandException(failureText(e, itemId)) }
-
-        chat(regular(t("subscribe.success", variable(itemId.toString()))))
-        val needed = installed.filter { it.id != itemId }
+        chat(regular(t("subscribe.success", variable(item.address))))
+        val needed = installed.filter { it.id != item.id }
         if (needed.isNotEmpty()) {
-            chat(regular(t("subscribe.dependencies", variable(needed.joinToString(", ") { it.name }))))
+            chat(regular(t("subscribe.dependencies", needed.joinToText(DEFAULT_SEPARATOR) { variable(it.name) })))
         }
     }
 
-    /**
-     * What subscribing to [item] installed, after what it needs.
-     */
     private suspend fun installedWith(item: MarketplaceItem): List<MarketplaceItem> {
         val (installed, unavailable) = installWithDependencies(item)
         if (installed.none { it.id == item.id }) {
@@ -84,14 +72,11 @@ object MarketplaceSubscribeCommand {
         return installed
     }
 
-    private fun CmdI18n.failureText(e: Throwable, itemId: Int) = if (e is NoCompatibleRevisionException) {
+    private fun CmdI18n.failureText(e: Throwable, address: String) = if (e is NoCompatibleRevisionException) {
         e.unavailable.text()
     } else {
         logger.error("Failed to subscribe to marketplace item", e)
-        t("error.installFailed",
-            itemId,
-            e.message ?: "Unknown error"
-        )
+        t("error.installFailed", variable(address), e.message ?: "Unknown error")
     }
 
 }

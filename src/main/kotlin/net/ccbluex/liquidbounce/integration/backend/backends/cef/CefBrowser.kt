@@ -264,17 +264,17 @@ class CefBrowser(
             return
         }
 
-        browserApi.sendKeyPress(scanCode, keyCode, modifiers)
+        browserApi.sendKeyPress(keyCode, scanCode.toLong(), modifiers)
     }
 
     override fun keyReleased(keyCode: Int, scanCode: Int, modifiers: Int) {
         browserApi.setFocus(true)
-        browserApi.sendKeyRelease(scanCode, keyCode, modifiers)
+        browserApi.sendKeyRelease(keyCode, scanCode.toLong(), modifiers)
     }
 
     override fun charTyped(codepoint: Int) {
         browserApi.setFocus(true)
-        browserApi.sendKeyTyped(codepoint)
+        browserApi.sendKeyTyped(codepoint.toChar(), 0)
     }
 
     // TODO: Temporary fix. Should be removed after fix in JCEF

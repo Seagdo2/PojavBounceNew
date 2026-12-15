@@ -37,8 +37,31 @@ object ModuleDynamicIsland : ClientModule(
 init { enabled = true }
     /* ============================= 可调节 ============================= */
 
-    private val offsetX by float("Offset X", 0f, -400f..400f)
-    private val offsetY by float("Offset Y", 0f, -40f..200f)
+    private val offsetX by float("Offset X", 0f, -2000f..2000f)
+    private val offsetY by float("Offset Y", 0f, -200f..1200f)
+
+    // ------------------------------------------------------------ 【NEW】HUD 编辑器拖拽支持
+    fun previewScale(): Float = uiScale
+
+    /** 【NEW】HUD 编辑器预览尺寸 = 空闲态胶囊的 Min Width × Height（都跟 Scale 走）。 */
+    fun previewSize(): FloatArray = floatArrayOf(minWidth * uiScale, islandHeight * uiScale)
+
+    fun applyPreviewScale(scale: Float) {
+        @Suppress("UNCHECKED_CAST")
+        (get().firstOrNull { it.name == "Scale" } as? net.ccbluex.liquidbounce.config.types.RangedValue<Float>)
+            ?.set(scale.coerceIn(0.6f, 1.6f))
+    }
+
+    fun previewOffsets(): FloatArray = floatArrayOf(offsetX, offsetY)
+
+    fun applyPreviewOffsets(dxFromCenter: Float, y: Float) {
+        val vx = get().firstOrNull { it.name == "Offset X" } as? net.ccbluex.liquidbounce.config.types.RangedValue<*>
+        val vy = get().firstOrNull { it.name == "Offset Y" } as? net.ccbluex.liquidbounce.config.types.RangedValue<*>
+        @Suppress("UNCHECKED_CAST")
+        (vx as? net.ccbluex.liquidbounce.config.types.RangedValue<Float>)?.set(dxFromCenter.coerceIn(-2000f, 2000f))
+        @Suppress("UNCHECKED_CAST")
+        (vy as? net.ccbluex.liquidbounce.config.types.RangedValue<Float>)?.set(y.coerceIn(-200f, 1200f))
+    }
     private val uiScale by float("Scale", 1f, 0.6f..1.6f)
     private val sizeEase by float("Size Ease", 13.5f, 4f..30f)
     private val tabFadeSpeed by float("Tab Fade", 9f, 2f..20f)

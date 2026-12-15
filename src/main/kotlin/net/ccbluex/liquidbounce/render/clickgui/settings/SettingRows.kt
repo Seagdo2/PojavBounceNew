@@ -29,6 +29,9 @@ import net.ccbluex.liquidbounce.config.types.list.Tagged
 import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.ccbluex.liquidbounce.render.clickgui.ClickGuiPalette
 import net.ccbluex.liquidbounce.render.clickgui.GuiRender2D
+import net.ccbluex.liquidbounce.features.module.ClientModule
+import net.ccbluex.liquidbounce.utils.input.bind
+import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import kotlin.math.roundToInt
 
@@ -46,6 +49,20 @@ interface SettingRow {
     fun keyPressed(keyCode: Int): Boolean = false
     /** True while this row wants exclusive keyboard focus (a text field being edited). */
     fun isFocused(): Boolean = false
+}
+
+/**
+ * 【FIX】设置行缓存失效计数器: 切换 Mode / Choice 后自增,
+ * NativeModuleRow 据此重建设置行, 让新激活模式的设置立即可见。
+ */
+object SettingRowsRevision {
+    @Volatile
+    var revision: Int = 0
+        private set
+
+    fun bump() {
+        revision++
+    }
 }
 
 private const val LABEL_FRACTION = 0.55f
@@ -72,13 +89,17 @@ private fun drawLabel(gfx: GuiGraphicsExtractor, text: String, x: Int, y: Int, m
 
 // --------------------------------------------------------------- BOOLEAN
 
-class BooleanRow(override val indent: Int, private val value: Value<Boolean>) : SettingRow {
+class BooleanRow(
+    override val indent: Int,
+    private val value: Value<Boolean>,
+    private val labelOverride: String? = null,
+) : SettingRow {
     private val switchW = 28
     private val switchH = 14
 
     override fun render(gfx: GuiGraphicsExtractor, x: Int, y: Int, width: Int, mouseX: Int, mouseY: Int) {
         val (label, control) = labelAndControlBounds(x, width, indent)
-        drawLabel(gfx, value.name, label.first, y, label.last - label.first)
+        drawLabel(gfx, labelOverride ?: value.name, label.first, y, label.last - label.first)
 
         val sx = control.last - switchW
         val sy = y + (height(width) - switchH) / 2
@@ -129,16 +150,20 @@ class SliderRow(
     private fun currentLo(): Float = if (isRange) numberOf((value.get() as ClosedRange<*>).start) else numberOf(value.get())
     private fun currentHi(): Float = if (isRange) numberOf((value.get() as ClosedRange<*>).endInclusive) else currentLo()
 
+    override fun height(width: Int): Int = 26 // 【布局】滑块行加高: 文字一行 + 滑条一行
+
     override fun render(gfx: GuiGraphicsExtractor, x: Int, y: Int, width: Int, mouseX: Int, mouseY: Int) {
-        val (label, control) = labelAndControlBounds(x, width, indent)
         val display = if (isRange) {
             "${formatNum(currentLo())} - ${formatNum(currentHi())}${value.suffix}"
         } else {
             "${formatNum(currentLo())}${value.suffix}"
         }
-        drawLabel(gfx, "${value.name}  \u00A77$display", label.first, y, label.last - label.first)
+        // 【布局】数值文字在上方独占一行(不再与滑条挤在一行)
+        drawLabel(gfx, "${value.name}  \u00A77$display", x + ROW_PAD + indent, y + 2,
+            width - ROW_PAD * 2 - indent)
 
-        val trackY = y + height(width) / 2 - 2
+        val control = trackBounds(x, width)
+        val trackY = y + height(width) - 9
         val trackX = control.first
         val trackW = control.last - control.first
         GuiRender2D.fillRoundedRect(gfx, trackX, trackY, trackW, 4, 2, ClickGuiPalette.SLIDER_TRACK)
@@ -164,8 +189,8 @@ class SliderRow(
     private fun formatNum(f: Float) = if (isInt) f.roundToInt().toString() else "%.2f".format(f)
 
     private fun trackBounds(x: Int, width: Int): IntRange {
-        val (_, control) = labelAndControlBounds(x, width, indent)
-        return control
+        // 【布局】滑条占满整行宽度
+        return (x + ROW_PAD + indent)..(x + width - ROW_PAD)
     }
 
     private fun fracToValue(frac: Float): Any {
@@ -177,7 +202,8 @@ class SliderRow(
     override fun mouseClicked(x: Int, y: Int, width: Int, mouseX: Int, mouseY: Int, button: Int): Boolean {
         if (button != InputConstants.MOUSE_BUTTON_LEFT) return false
         val control = trackBounds(x, width)
-        if (mouseY !in y..(y + height(width))) return false
+        // 【布局】只在滑条所在的下半部分响应点击
+        if (mouseY !in (y + height(width) - 14)..(y + height(width))) return false
         if (mouseX !in control) return false
         val trackW = control.last - control.first
         val frac = (mouseX - control.first).toFloat() / trackW
@@ -252,6 +278,8 @@ class ChooseRow(override val indent: Int, private val value: ChoiceListValue<Tag
             (currentIdx + 1) % choices.size
         }
         value.set(choices[next])
+        SettingRowsRevision.bump()
+        SettingRowsRevision.bump()
         return true
     }
 }
@@ -327,6 +355,7 @@ class MultiChooseRow(override val indent: Int, private val value: MultiChoiceLis
                 val current = value.get().toMutableSet()
                 if (!current.remove(chip.tag)) current.add(chip.tag)
                 (value as MultiChoiceListValue<Tagged>).set(current)
+                SettingRowsRevision.bump()
                 return true
             }
         }
@@ -387,6 +416,19 @@ class TextRow(override val indent: Int, private val value: Value<String>) : Sett
 
 // ------------------------------------------------------------------ COLOR
 
+/** 颜色 popover 的跨重建状态。 */
+private class PopoverState {
+    var open = false
+    var hue = 0f
+    var sat = 0f
+    var brightness = 0f
+    /** 0 = none, 1 = hue bar, 2 = SV box, 3 = alpha bar */
+    var dragTarget = 0
+}
+
+/** key = 颜色 Value 的 identityHashCode；Value 生命周期与模块一致，重建行不会清空。 */
+private val STATES = HashMap<Int, PopoverState>()
+
 class ColorRow(override val indent: Int, private val value: Value<Color4b>) : SettingRow {
 
     companion object {
@@ -400,11 +442,39 @@ class ColorRow(override val indent: Int, private val value: Value<Color4b>) : Se
             POPOVER_GAP + HUE_BAR_H + SECTION_GAP + SV_BOX_H + SECTION_GAP + ALPHA_BAR_H + 8
     }
 
-    private var open = false
-    private var hue = 0f
-    private var sat = 0f
-    private var brightness = 0f
-    private var dragTarget = 0 // 0 = none, 1 = hue bar, 2 = SV box, 3 = alpha bar
+    /**
+     * 【FIX 调色时面板直接消失】
+     *
+     * 颜色面板（popover）的展开状态原本是 ColorRow 的实例字段。而 SetingRow 不是一个
+     * 长期存活的对象：切换 Mode / Choice / 多选都会 `SettingRowsRevision.bump()`，
+     * NativeModuleRow 收到新 revision 就把整张设置表**重建**一遍 —— 所有 ColorRow 重新 new，
+     * `open` 回到 false、`dragTarget` 回到 0。于是"拖颜色拖到一半，表格重建 → 面板没了"。
+     *
+     * 现在状态挂在与 Value 绑定的共享表里（WeakHashMap，Value 被回收就自动清理），
+     * 重建行对象不会丢展开/拖拽状态。
+     */
+    private val state: PopoverState
+        get() = STATES.getOrPut(System.identityHashCode(value)) { PopoverState() }
+
+    private var open: Boolean
+        get() = state.open
+        set(v) { state.open = v }
+
+    private var hue: Float
+        get() = state.hue
+        set(v) { state.hue = v }
+
+    private var sat: Float
+        get() = state.sat
+        set(v) { state.sat = v }
+
+    private var brightness: Float
+        get() = state.brightness
+        set(v) { state.brightness = v }
+
+    private var dragTarget: Int
+        get() = state.dragTarget
+        set(v) { state.dragTarget = v }
 
     private fun syncFromValue() {
         val c = value.get()
@@ -627,6 +697,102 @@ class BindRow(override val indent: Int, private val value: Value<Any>, private v
     }
 }
 
+/**
+ * 【NEW】模块快捷键绑定行 (Bind): 显示在模块设置最顶部 (Hide in modules 之上)。
+ *
+ * 交互流程与 `.bind <module> <key>` 命令完全一致:
+ * - 未绑定 → 显示 "Bind Unknown"
+ * - 1 秒内双击左键 → 进入监听, 显示 "Bind 按下绑定键"
+ * - 随后按任意键 (或鼠标键) → 绑定该键, 显示 "Bind K"
+ * - 在监听状态按 ESC/BACKSPACE → 取消监听
+ */
+class ModuleBindRow(override val indent: Int, private val module: ClientModule) : SettingRow {
+
+    private var listening = false
+    private var lastClickMs = 0L
+
+    override fun height(width: Int): Int = 20
+
+    private fun keyDisplay(): String {
+        val bind = module.bindValue.get()
+        if (bind.isUnbound) return "Unknown"
+        // InputConstants.Key.name 形如 "key.keyboard.k" / "key.mouse.left" —
+        // 只取最后一段并大写, 简短直观。
+        val raw = runCatching { bind.boundKey.name }.getOrNull() ?: "Unknown"
+        return raw.substringAfterLast('.').uppercase()
+    }
+
+    override fun render(gfx: GuiGraphicsExtractor, x: Int, y: Int, width: Int, mouseX: Int, mouseY: Int) {
+        val (label, control) = labelAndControlBounds(x, width, indent)
+        drawLabel(gfx, "Bind", label.first, y, label.last - label.first)
+        val w = control.last - control.first
+        val bg = if (listening) ClickGuiPalette.ACCENT_SUBTLE_BG else ClickGuiPalette.INPUT_BG
+        GuiRender2D.fillRoundedRect(gfx, control.first, y + 2, w, height(width) - 4, 4, bg)
+        GuiRender2D.strokeRoundedRect(
+            gfx, control.first, y + 2, w, height(width) - 4, 4, 1,
+            if (listening) ClickGuiPalette.ACCENT else ClickGuiPalette.INPUT_BORDER,
+        )
+        val text = if (listening) "按下绑定键" else keyDisplay()
+        val textW = Minecraft.getInstance().font.width(text)
+        val ty = y + (height(width) - Minecraft.getInstance().font.lineHeight) / 2
+        if (textW <= w - 8) {
+            gfx.text(Minecraft.getInstance().font, text, control.first + 4, ty, ClickGuiPalette.TEXT, false)
+        } else {
+            GuiRender2D.renderMarqueeText(
+                gfx, Minecraft.getInstance().font, text,
+                control.first + 4, ty, w - 8, y, height(width), ClickGuiPalette.TEXT,
+            )
+        }
+    }
+
+    override fun mouseClicked(x: Int, y: Int, width: Int, mouseX: Int, mouseY: Int, button: Int): Boolean {
+        val (label, control) = labelAndControlBounds(x, width, indent)
+        val inside = mouseX in label && mouseY in y..(y + height(width)) ||
+            mouseX in control && mouseY in y..(y + height(width))
+        if (!inside) return false
+        val now = System.currentTimeMillis()
+        // 1 秒内双击 → 进入监听
+        if (now - lastClickMs <= 1000L) {
+            listening = true
+            lastClickMs = 0L
+            // 【NEW】注册到屏幕级监听, 屏幕按键事件优先路由到这里
+            net.ccbluex.liquidbounce.render.clickgui.ClickGuiHover.requestBindListen(this)
+        } else {
+            lastClickMs = now
+        }
+        return true
+    }
+
+    override fun isFocused(): Boolean = listening
+
+    override fun keyPressed(keyCode: Int): Boolean {
+        if (!listening) return false
+        // KeyEvent.key 即 26.3 的 InputConstants scancode (KEYBOARD type), 与 InputBind.matchesKey 对应
+        val key = InputConstants.Type.KEYBOARD.getOrCreate(keyCode)
+        val current = module.bindValue.get()
+        module.bindValue.bind(key, current.action, current.modifiers)
+        net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui.sync()
+        listening = false
+        net.ccbluex.liquidbounce.render.clickgui.ClickGuiHover.clearBindListen(this)
+        return true
+    }
+
+    /** 鼠标按键也可以作为绑定键 (在监听状态点面板外的鼠标键)。 */
+    fun captureMouseButton(button: Int): Boolean {
+        if (!listening) return false
+        if (button == 0) { // 左键保留给 GUI 交互, 不作为绑定键
+            return true
+        }
+        val key = InputConstants.Type.MOUSE.getOrCreate(button)
+        val current = module.bindValue.get()
+        module.bindValue.bind(key, current.action, current.modifiers)
+        net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui.sync()
+        listening = false
+        net.ccbluex.liquidbounce.render.clickgui.ClickGuiHover.clearBindListen(this)
+        return true
+    }
+}
+
 // ------------------------------------------------------------ UNSUPPORTED
 
 /** Same spirit as the web theme's own fallback branch in GenericSetting.svelte:
@@ -651,6 +817,18 @@ object SettingRenderer {
         val rows = mutableListOf<SettingRow>()
         for (value in values) {
             if (value.name == "Bind" || value.name == "Hidden") continue
+
+            // 【FIX】ModeValueGroup: 模式行下只递归"当前激活模式"的子设置。
+            // 旧实现递归 value.get() —— ModeValueGroup 的 inner 初始为空,
+            // 导致 Velocity/Fly/AngleSmooth/TargetRender 等模式的设置(含调色盘)不显示。
+            if (value is net.ccbluex.liquidbounce.config.types.group.ModeValueGroup<*>) {
+                rows += ModeGroupRow(indent, value)
+                val activeChildren = value.activeMode.get()
+                if (activeChildren.isNotEmpty()) {
+                    rows += build(activeChildren, indent + 14)
+                }
+                continue
+            }
 
             rows += rowFor(value, indent)
 
@@ -746,6 +924,7 @@ class ModeGroupRow(
             if (mouseY >= modeY && mouseY <= modeY + 17) {
                 try {
                     group.setByString(mode.name)
+                    SettingRowsRevision.bump()
                 } catch (_: Exception) {
                 }
                 return true

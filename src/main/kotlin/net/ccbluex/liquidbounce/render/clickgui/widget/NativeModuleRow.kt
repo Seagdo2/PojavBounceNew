@@ -21,7 +21,11 @@
 package net.ccbluex.liquidbounce.render.clickgui.widget
 
 import com.mojang.blaze3d.platform.InputConstants
+import net.ccbluex.liquidbounce.config.types.Value
 import net.ccbluex.liquidbounce.features.module.ClientModule
+import net.ccbluex.liquidbounce.render.clickgui.settings.BooleanRow
+import net.ccbluex.liquidbounce.render.clickgui.settings.ModuleBindRow
+import net.ccbluex.liquidbounce.render.clickgui.settings.SettingRowsRevision
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui
 import net.ccbluex.liquidbounce.render.clickgui.ClickGuiIcons
 import net.ccbluex.liquidbounce.render.clickgui.ClickGuiPalette
@@ -56,6 +60,8 @@ class NativeModuleRow(val module: ClientModule) {
     private var expandAnimTarget = 0f
 
     private var settingRows: List<SettingRow>? = null
+    /** 构建 settingRows 时的 SettingRowsRevision 快照(切换模式后重建, 新模式设置立即可见) */
+    private var builtRevision = -1
     private var hovered = false
 
     /** Set by NativePanel.scrollToModule (right-clicking a search result) -
@@ -75,17 +81,42 @@ class NativeModuleRow(val module: ClientModule) {
 
     private fun rowsFor(width: Int): List<SettingRow> {
         var rows = settingRows
-        if (rows == null) {
-            rows = SettingRenderer.build(visibleValues())
+        if (rows == null || builtRevision != SettingRowsRevision.revision) {
+            val base = SettingRenderer.build(visibleValues())
+            // 【NEW】设置面板顶部固定一个 "Hide in modules" 开关:
+            // 开启后该模块在 ArrayList 中隐藏 (绑定模块自身的 Hidden 值)
+            val hiddenValue = module.get().firstOrNull { it.name == "Hidden" } as? Value<Boolean>
+            rows = if (hiddenValue != null) {
+                buildList {
+                    add(ModuleBindRow(0, module))
+                    add(BooleanRow(0, hiddenValue, "Hide in modules"))
+                    addAll(base)
+                }
+            } else {
+                base
+            }
             settingRows = rows
+            builtRevision = SettingRowsRevision.revision
         }
         return rows
     }
 
     /** Full (non-animated) height of the settings body (excluding the row itself). */
+    /** 【优化】面板测量结果缓存: (宽度, revision) 不变时直接复用上次求和结果 */
+    private var cachedBodyWidth = -1
+    private var cachedBodyRevision = -1
+    private var cachedBodyHeight = 0
+
     private fun settingsBodyHeight(width: Int): Int {
         if (!hasSettings) return 0
-        return rowsFor(width).sumOf { it.height(width) + 2 } + 8
+        if (width == cachedBodyWidth && cachedBodyRevision == SettingRowsRevision.revision) {
+            return cachedBodyHeight
+        }
+        val h = rowsFor(width).sumOf { it.height(width) + 2 } + 8
+        cachedBodyWidth = width
+        cachedBodyRevision = SettingRowsRevision.revision
+        cachedBodyHeight = h
+        return h
     }
 
     /**
@@ -123,6 +154,8 @@ class NativeModuleRow(val module: ClientModule) {
         hovered = mouseX in x..(x + width) && mouseY in y..(y + ROW_HEIGHT)
         if (hovered) {
             gfx.fill(x, y, x + width, y + ROW_HEIGHT, ClickGuiPalette.MODULE_HOVER_BG)
+            // 【NEW】悬停模块 → 屏幕底部显示 zh_cn.json 的模块描述
+            net.ccbluex.liquidbounce.render.clickgui.ClickGuiHover.offer(module)
         }
 
         val highlightRemaining = highlightUntilMs - System.currentTimeMillis()
@@ -134,13 +167,20 @@ class NativeModuleRow(val module: ClientModule) {
         }
 
         val font = Minecraft.getInstance().font
-        val textColor = if (module.enabled) ClickGuiPalette.MODULE_ENABLED else ClickGuiPalette.TEXT
+        // 【FIX】启用态名字用强调色，但强调色被用户调成和面板底色相近时自动换成
+        // 高对比度前景色 —— 否则"改完主题色模块名字/齿轮图标全看不见"。
+        val panelBg = if (ModuleClickGui.glassMode) ClickGuiPalette.GLASS_PANEL_BODY_BG else ClickGuiPalette.PANEL_BODY_BG
+        val textColor = if (module.enabled) {
+            ClickGuiPalette.contrastIcon(panelBg, ClickGuiPalette.MODULE_ENABLED)
+        } else {
+            ClickGuiPalette.contrastIcon(panelBg, ClickGuiPalette.TEXT)
+        }
         val maxNameWidth = width - 20 - (if (hasSettings) ARROW_ZONE else 12)
         val textX = x + 12
         val textY = y + (ROW_HEIGHT - font.lineHeight) / 2
         // 【翻译】显示名用翻译名 (module.name 仍是原英文, 用于配置/命令/布局存储)
         val displayName = net.ccbluex.liquidbounce.features.module.modules.misc.ModuleTranslation.t(module.name)
-        val textW = font.width(displayName)
+        val textW = net.ccbluex.liquidbounce.render.clickgui.ClickGuiTextCache.width(font, displayName)
 
         if (textW <= maxNameWidth) {
             // 文字不超出 → 直接渲染

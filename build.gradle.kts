@@ -18,11 +18,13 @@
  */
 
 import com.github.gradle.node.npm.task.NpmTask
+import dev.detekt.gradle.Detekt
 import dev.detekt.gradle.DetektCreateBaselineTask
 import groovy.json.JsonOutput
 import java.time.Duration
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.jvm.tasks.Jar
+import org.jetbrains.dokka.gradle.workers.ProcessIsolation
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
 plugins {
@@ -39,6 +41,11 @@ base {
     archivesName = project.property("archives_base_name") as String
     version = project.property("mod_version") as String
     group = project.property("maven_group") as String
+}
+
+dokka {
+    // Dokka Generator runs in its own worker process, so org.gradle.jvmargs does not apply here.
+    (dokkaGeneratorIsolation.get() as ProcessIsolation).maxHeapSize = "4g"
 }
 
 /** Includes dependency recursively in the JAR file */
@@ -95,6 +102,14 @@ loom {
 // Client game tests: `src/gametest` is a separate source set/mod, never part of the main jar.
 // Run with `./gradlew runClientGameTest`. Headless, SDL needs EGL, since Xvfb has no sRGB GLX visual:
 // `SDL_VIDEO_FORCE_EGL=1 xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClientGameTest`
+// `-PgameTestNavigation=false` skips the slow navigation tests. The client starts without the browser, theme, deep
+// learning, LiquidChat, Discord and API requests, which none of its tests need; `-PgameTestFull` starts them too.
+//
+// A test's class says where it plays. `ServerGameTest`s play on the game test server (https://github.com/CCBlueX/gametest)
+// with GAMETEST_API_TOKEN, or on a server of one's own at GAMETEST_SERVER_ADDRESS, against the anticheat in
+// GAMETEST_SERVER_ANTICHEAT. Without it, `SingleplayerGameTest`s play on the integrated server and `ClientGameTest`s
+// need no world.
+// `-PgameTestServerOnly=Harness,Sprint` runs only those tests.
 fabricApi {
     configureTests {
         createSourceSet = true
@@ -105,19 +120,83 @@ fabricApi {
     }
 }
 
+// What LiquidBounce adds to the game test harness is a source set and mod of its own, so it cannot lean on the
+// client's tests. Add-ons test with it as well: it is published as `net.ccbluex:liquidbounce-gametest`.
+val gametestHarness: SourceSet = sourceSets.create("gametestHarness") {
+    compileClasspath += sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().output
+}
+
+// `-PgameTestSchematics=<dir>` runs the client with Litematica, and AutoBuild's schematic test builds every
+// .litematic file in that directory
+val gameTestSchematics: String? = providers.gradleProperty("gameTestSchematics").orNull
+
+dependencies {
+    "gametestHarnessImplementation"(libs.gametest.harness)
+    "gametestImplementation"(libs.gametest.harness)
+    "gametestCompileOnly"(libs.litematica)
+    "gametestCompileOnly"(libs.malilib)
+    if (gameTestSchematics != null) {
+        "gametestRuntimeOnly"(libs.litematica)
+        "gametestRuntimeOnly"(libs.malilib)
+    }
+}
+
+configurations.named(gametestHarness.compileClasspathConfigurationName) {
+    extendsFrom(configurations.compileClasspath.get())
+}
+configurations.named(gametestHarness.runtimeClasspathConfigurationName) {
+    extendsFrom(configurations.runtimeClasspath.get())
+}
+
+sourceSets.named("gametest") {
+    compileClasspath += gametestHarness.output
+    runtimeClasspath += gametestHarness.output
+}
+
+loom.mods.register("liquidbounce-gametest-harness") {
+    sourceSet(gametestHarness)
+}
+
+tasks.named<ProcessResources>(gametestHarness.processResourcesTaskName) {
+    val modVersion = providers.gradleProperty("mod_version")
+    inputs.property("version", modVersion)
+
+    filesMatching("fabric.mod.json") {
+        expand("version" to modVersion.get())
+    }
+}
+
 // JCEF and the deep learning engine outlive the run directory, which is wiped before every run
 val gameTestLibraries = gradle.gradleUserHomeDir.resolve("liquidbounce-gametest")
 
 loom.runs.named("clientGameTest") {
-    // Keeps the vanilla screens the test API waits for; the browser still starts. Drop it to test the theme UI.
+    // Keeps the vanilla screens the test API waits for while -PgameTestFull starts the theme
     systemProperties.put("net.ccbluex.liquidbounce.ui.basicMode", "true")
     systemProperties.put("net.ccbluex.liquidbounce.browser.libraries", gameTestLibraries.resolve("mcef").path)
     systemProperties.put("net.ccbluex.liquidbounce.deeplearning.engines", gameTestLibraries.resolve("djl").path)
+    systemProperties.put(
+        "net.ccbluex.liquidbounce.gametest.navigation",
+        providers.gradleProperty("gameTestNavigation").getOrElse("true"),
+    )
+    providers.gradleProperty("gameTestServerOnly").orNull?.let {
+        systemProperties.put("gametest.only", it)
+    }
+    gameTestSchematics?.let {
+        systemProperties.put("net.ccbluex.liquidbounce.gametest.schematics", file(it).absolutePath)
+    }
+    // Add-on test runs set none of these and keep the browser and theme
+    if (!providers.gradleProperty("gameTestFull").map { it != "false" }.getOrElse(false)) {
+        for (part in listOf("browser", "interop", "deeplearning", "chat", "api", "discord")) {
+            systemProperties.put("net.ccbluex.liquidbounce.$part.skip", "true")
+        }
+    }
 }
 
 tasks.named("runClientGameTest") {
-    // A game that cannot start may wait on an error dialog forever
-    timeout = Duration.ofMinutes(10)
+    // A game that cannot start may wait on an error dialog forever. The server tests wait up to two minutes for
+    // a game test server that is restarting, and up to three for a free session. Building schematics takes longer.
+    timeout = Duration.ofMinutes(if (gameTestSchematics != null) 120 else 30)
 }
 
 dependencies {
@@ -129,25 +208,35 @@ dependencies {
     api(libs.fabric.api)
     api(libs.fabric.kotlin)
 
+    // Mods the client only needs while developing. They must not reach the published POM - no add-on
+    // declares the Modrinth or ViaVersion repository - so they are compileOnly + localRuntime rather
+    // than api + runtimeOnly.
+
     // Mod menu
-    api(libs.modmenu)
+    compileOnly(libs.modmenu)
+    localRuntime(libs.modmenu)
 
     // Recommended mods (on IDE)
-    api(libs.sodium)
-    api(libs.lithium)
-    runtimeOnly(libs.immediatelyFast)
-    runtimeOnly(libs.iris)
+    compileOnly(libs.sodium)
+    compileOnly(libs.lithium)
+    localRuntime(libs.sodium)
+    localRuntime(libs.lithium)
+    localRuntime(libs.immediatelyFast)
+    localRuntime(libs.iris)
 
     // ViaFabricPlus
-    api(libs.vfp.api)
-    runtimeOnly(libs.vfp)
+    compileOnly(libs.vfp.api)
+    localRuntime(libs.vfp)
 
     // Exploit Preventer
-    api(libs.exploitPreventer.api)
-    runtimeOnly(libs.exploitPreventer)
+    compileOnly(libs.exploitPreventer.api)
+    localRuntime(libs.exploitPreventer)
 
     // Minecraft account authentication (Microsoft/Xbox Live/XSTS token chain)
     jij(libs.minecraftauth)
+
+    // LiquidChat protocol client
+    jij(libs.axochat.client)
 
     // TheAltening alt service
     jij(libs.thealtening)
@@ -158,10 +247,14 @@ dependencies {
     // LWJGL EGL
     jij(libs.lwjgl.egl)
 
-    // JCEF Support
+    // PojavBounceNew (Android): mcef 仅作编译依赖 (cef backend 反射降级), 不打包 CEF 原生库
     api(libs.mcef)
     include(libs.mcef)
 
+    // Minecraft Agent: player simulation and navigation. Its types are part of the client's API, so add-ons get it
+    // through the POM.
+    api(libs.bundles.minecraft.agent)
+    include(libs.bundles.minecraft.agent)
 
     // Ktor Server
     jij(libs.ktor.server.core)
@@ -174,9 +267,13 @@ dependencies {
     jij(libs.ktor.server.status.pages)
     jij(libs.ktor.serialization.gson)
 
-    // Machine Learning
+    // Machine Learning (PojavBounceNew Android: PyTorch PC + TFLite 手机端)
     jij(libs.djl.api)
     jij(libs.djl.pytorch)
+    jij(libs.djl.tflite)
+    // 【FIX】确保 DJL API 类进入运行时 (Android 纯 Java 回退依赖它们)
+    include(libs.djl.api)
+    include(libs.djl.tflite)
 
     // HTTP library
     jij(libs.bundles.okhttp)
@@ -204,13 +301,14 @@ dependencies {
 addResolvedDependencies(jij, "compileOnly", "include", "api")
 
 tasks.processResources {
-    //dependsOn("buildTheme") // Android: 禁用前端 Theme 构建
+    // PojavBounceNew (Android): 禁用前端 Theme 构建 (原生 ClickGUI)
 
     from("src-theme/dist") {
         into("resources/liquidbounce/themes/liquidbounce")
     }
 
     val modVersion = providers.gradleProperty("mod_version")
+    val modEdition = providers.gradleProperty("mod_edition")
     val minecraftVersion = providers.gradleProperty("mod_mc_version")
     val fabricVersion = libs.versions.fabric.api
     val loaderVersion = libs.versions.fabric.loader
@@ -234,6 +332,7 @@ tasks.processResources {
     val contributors = provider { contributorsJson }
 
     inputs.property("version", modVersion)
+    inputs.property("edition", modEdition)
     inputs.property("minecraft_version", minecraftVersion)
     inputs.property("fabric_version", fabricVersion)
     inputs.property("loader_version", loaderVersion)
@@ -246,6 +345,7 @@ tasks.processResources {
         expand(
             mapOf(
                 "version" to modVersion.get(),
+                "edition" to modEdition.get(),
                 "minecraft_version" to minecraftVersion.get(),
                 "fabric_version" to fabricVersion.get(),
                 "loader_version" to loaderVersion.get(),
@@ -271,7 +371,7 @@ val npmVersion = providers.exec {
 }.standardOutput.asText.map(String::trim)
 
 tasks.register<NpmTask>("npmInstallTheme") {
-    enabled = false // Android: 禁用
+    enabled = false // PojavBounceNew (Android): 禁用
     description = "Installs the locked dependencies for the web theme"
     workingDir = file("src-theme")
     args.set(listOf("ci"))
@@ -282,7 +382,7 @@ tasks.register<NpmTask>("npmInstallTheme") {
 }
 
 tasks.register<NpmTask>("buildTheme") {
-    enabled = false // Android: 禁用
+    enabled = false // PojavBounceNew (Android): 禁用
     description = "Builds the distributable web theme assets"
     dependsOn("npmInstallTheme")
     workingDir = file("src-theme")
@@ -352,7 +452,18 @@ detekt {
     buildUponDefaultConfig = true
     baseline = file("${rootProject.projectDir}/config/detekt/baseline.xml")
     // Defaults only cover src/{main,test}/{java,kotlin}.
-    source.from("src/gametest/kotlin")
+    source.from("src/gametest/kotlin", "src/gametestHarness/kotlin")
+}
+
+val detektTypeResolutionTasks = listOf("detektMain", "detektTest", "detektGametest", "detektGametestHarness")
+
+tasks.withType<Detekt>().matching { it.name in detektTypeResolutionTasks }.configureEach {
+    config.setFrom(file("${rootProject.projectDir}/config/detekt/detekt-type-resolution.yml"))
+    buildUponDefaultConfig.set(false)
+}
+
+tasks.check {
+    dependsOn(detektTypeResolutionTasks)
 }
 
 tasks.register<DetektCreateBaselineTask>("detektProjectBaseline") {
@@ -398,6 +509,11 @@ kotlin {
         freeCompilerArgs.add("-Xcompanion-blocks-and-extensions")
     }
 
+    // Game tests check internals, as unit tests do
+    target.compilations.named("gametest") {
+        associateWith(target.compilations.getByName("main"))
+    }
+
     // Add-ons are compiled against these; `./gradlew updateKotlinAbi` records a deliberate change.
     @OptIn(ExperimentalAbiValidation::class)
     abiValidation {
@@ -434,41 +550,95 @@ tasks.jar {
 }
 
 val publishVersion: String = providers.gradleProperty("publish.version").orNull ?: run {
-    val base = "${providers.gradleProperty("mod_version").get()}+${libs.versions.minecraft.get()}"
+    val base = "${providers.gradleProperty("mod_version").get()}+${libs.versions.minecraft.asProvider().get()}"
     val isRelease = providers.environmentVariable("GITHUB_EVENT_NAME").orNull == "release"
 
     if (isRelease) base else "$base-SNAPSHOT"
 }
 
+val gametestHarnessJar = tasks.register<Jar>("gametestHarnessJar") {
+    archiveBaseName = "liquidbounce-gametest"
+    from(gametestHarness.output)
+    from("LICENSE") {
+        rename { "${it}_liquidbounce-gametest" }
+    }
+}
+
+val gametestHarnessSourcesJar = tasks.register<Jar>("gametestHarnessSourcesJar") {
+    archiveBaseName = "liquidbounce-gametest"
+    archiveClassifier = "sources"
+    from(gametestHarness.allSource)
+}
+
+fun MavenPom.liquidBounceProject() {
+    url = "https://liquidbounce.net/"
+
+    licenses {
+        license {
+            name = "GNU General Public License v3.0"
+            url = "https://www.gnu.org/licenses/gpl-3.0.txt"
+        }
+    }
+
+    scm {
+        url = "https://github.com/CCBlueX/LiquidBounce"
+        connection = "scm:git:https://github.com/CCBlueX/LiquidBounce.git"
+    }
+}
+
 publishing {
     publications {
         create<MavenPublication>("mod") {
+            // Add-ons compile against the client, so they need its dependency metadata. Minecraft
+            // itself is not part of the outgoing variants, so it stays out of the POM.
+            from(components["java"])
+
             groupId = providers.gradleProperty("maven_group").get()
             artifactId = providers.gradleProperty("archives_base_name").get()
             version = publishVersion
 
-            // Dev and production are both Mojang names here, so there is no remapJar to publish.
-            artifact(tasks.jar)
-            artifact(tasks.named("sourcesJar")) { classifier = "sources" }
-
-            // No from(components["java"]): the POM would list com.mojang:minecraft, which no
-            // public repository serves.
             pom {
                 name = "LiquidBounce"
                 description = "A free mixin-based injection hacked-client for Minecraft " +
                     "using the Fabric modding toolchain."
-                url = "https://liquidbounce.net/"
+                liquidBounceProject()
+            }
+        }
 
-                licenses {
-                    license {
-                        name = "GNU General Public License v3.0"
-                        url = "https://www.gnu.org/licenses/gpl-3.0.txt"
-                    }
-                }
+        create<MavenPublication>("gametest") {
+            // Only the harness: none of the client's own game tests and none of their entrypoints
+            artifact(gametestHarnessJar)
+            artifact(gametestHarnessSourcesJar)
 
-                scm {
-                    url = "https://github.com/CCBlueX/LiquidBounce"
-                    connection = "scm:git:https://github.com/CCBlueX/LiquidBounce.git"
+            val clientGroup = providers.gradleProperty("maven_group").get()
+            val clientName = providers.gradleProperty("archives_base_name").get()
+            val clientVersion = publishVersion
+            val harness = libs.gametest.harness.get()
+            val harnessGroup = harness.group
+            val harnessName = harness.name
+            val harnessVersion = harness.version!!
+
+            groupId = clientGroup
+            artifactId = "liquidbounce-gametest"
+            version = clientVersion
+
+            pom {
+                name = "LiquidBounce Game Test Harness"
+                description = "Game tests of LiquidBounce and its add-ons on the game test server."
+                liquidBounceProject()
+
+                // Compiled against the client it was built with, on top of the game test harness
+                withXml {
+                    val dependencies = asNode().appendNode("dependencies")
+                    fun dependency(group: String, name: String, version: String) =
+                        dependencies.appendNode("dependency").apply {
+                            appendNode("groupId", group)
+                            appendNode("artifactId", name)
+                            appendNode("version", version)
+                            appendNode("scope", "compile")
+                        }
+                    dependency(clientGroup, clientName, clientVersion)
+                    dependency(harnessGroup, harnessName, harnessVersion)
                 }
             }
         }
@@ -494,8 +664,7 @@ tasks.register<Copy>("copyZipInclude") {
 }
 
 tasks.named<Jar>("sourcesJar") {
-    //dependsOn("buildTheme", "generateGitProperties") // Android: 禁用前端 Theme 构建
-    dependsOn("generateGitProperties")
+    dependsOn("buildTheme", "generateGitProperties")
     from("src-theme/dist") {
         into("resources/liquidbounce/themes/liquidbounce")
     }

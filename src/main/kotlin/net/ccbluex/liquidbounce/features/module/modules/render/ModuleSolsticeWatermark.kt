@@ -35,8 +35,36 @@ object ModuleSolsticeWatermark : ClientModule(
     private val bold by boolean("Bold", false)
 
     private val fontScale by float("Font Scale", 1.4f, 1f..4f)
-    private val posX by float("Pos X", 12f, 0f..800f)
-    private val posY by float("Pos Y", 10f, 0f..600f)
+    private val posX by float("Pos X", 12f, 0f..2000f)
+    private val posY by float("Pos Y", 10f, 0f..1200f)
+
+    // ------------------------------------------------------------ 【NEW】HUD 编辑器拖拽支持
+    fun previewScale(): Float = fontScale
+
+    /** 【NEW】HUD 编辑器预览尺寸：按水印文本在 Font Scale 下的实际宽高 + 内边距。 */
+    fun previewSize(): FloatArray {
+        val font = mc.font
+        val w = font.width(customText).toFloat() * fontScale + 16f
+        val h = font.lineHeight * fontScale + 10f
+        return floatArrayOf(max(40f, w), max(14f, h))
+    }
+
+    fun applyPreviewScale(scale: Float) {
+        @Suppress("UNCHECKED_CAST")
+        (get().firstOrNull { it.name == "Font Scale" } as? net.ccbluex.liquidbounce.config.types.RangedValue<Float>)
+            ?.set(scale.coerceIn(1f, 4f))
+    }
+
+    fun previewPos(): FloatArray = floatArrayOf(posX, posY)
+
+    fun applyPreviewDrag(x: Int, y: Int) {
+        val px = get().firstOrNull { it.name == "Pos X" } as? net.ccbluex.liquidbounce.config.types.RangedValue<*>
+        val py = get().firstOrNull { it.name == "Pos Y" } as? net.ccbluex.liquidbounce.config.types.RangedValue<*>
+        @Suppress("UNCHECKED_CAST")
+        (px as? net.ccbluex.liquidbounce.config.types.RangedValue<Float>)?.set(x.toFloat().coerceIn(0f, 2000f))
+        @Suppress("UNCHECKED_CAST")
+        (py as? net.ccbluex.liquidbounce.config.types.RangedValue<Float>)?.set(y.toFloat().coerceIn(0f, 1200f))
+    }
     private val shadowOffset by float("Shadow Offset", 1.5f, 0f..6f)
     private val glowRadius by float("Glow Radius", 8f, 2f..28f)
     private val glowStrength by float("Glow Strength", 0.55f, 0f..1f)

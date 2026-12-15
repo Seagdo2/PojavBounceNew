@@ -320,7 +320,7 @@ object ModuleNotifications : ClientModule("Notifications", ModuleCategories.REND
                     if (backgroundRadius > 0) {
                         context.drawRoundedRect(
                             0f, 0f, width, height,
-                            backgroundRadius.toFloat(), fill, outline, 1f
+                            backgroundRadius.toFloat(), fill, null, outline, 1f
                         )
                     } else {
                         context.drawQuad(0f, 0f, width, height, fill, outline)

@@ -4,6 +4,9 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen
+import com.mojang.realmsclient.RealmsMainScreen
+import net.minecraft.SharedConstants
+import net.minecraft.client.gui.screens.options.AccessibilityOptionsScreen
 import net.minecraft.client.gui.screens.options.OptionsScreen
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen
 import net.minecraft.client.input.MouseButtonEvent
@@ -22,7 +25,7 @@ private val SMALL_BG      = ARGB.color(200, 24, 24, 30)
 private val SMALL_HOVER   = ARGB.color(255, 70, 70, 78)
 private val TEXT_MAIN     = -1
 private val TEXT_SMALL    = ARGB.color(255, 200, 200, 210)
-private val OVERLAY       = ARGB.color(100, 0, 0, 0)
+private val OVERLAY       = ARGB.color(30, 0, 0, 0) // 【NEW】主菜单背景黑色不透明度 100 → 30
 
 // ======== 尺寸 (对齐 ThemeMod) ========
 private const val BTN_W   = 300
@@ -78,14 +81,73 @@ private val BIG_BTNS = listOf(
     BigBtn("Options",      null,       "OP") { screen ->
         Minecraft.getInstance().gui.setScreen(OptionsScreen(screen, Minecraft.getInstance().options))
     },
+    // 【NEW】退出按钮改为与单人游戏同尺寸的大按钮 (原为 20px 高的小按钮)
+    BigBtn("Quit",         ICON_CROSS, "Q") { _ ->
+        Minecraft.getInstance().stop()
+    },
 )
 
-/** 小按钮行 (用PNG图标) */
+/** 【NEW】小按钮行: 还原原版辅助功能设置 + Realms (尺寸=被改前的退出按钮, 风格/动画一致) */
 private val SMALL_BTNS = listOf(
-    SmBtn("Quit", ICON_CROSS) { _ -> Minecraft.getInstance().stop() },
+    SmBtn("Accessibility...", null) { screen ->
+        Minecraft.getInstance().gui.setScreen(
+            AccessibilityOptionsScreen(screen, Minecraft.getInstance().options)
+        )
+    },
+    SmBtn("Realms", null) { screen ->
+        Minecraft.getInstance().gui.setScreen(RealmsMainScreen(screen))
+    },
 )
 
 class CustomTitleScreen : Screen(Component.literal("LiquidBounce")) {
+
+    /**
+     * 【NEW】自适应布局: 依据当前界面尺寸(GUI Scale)缩放大按钮列/小按钮行/Logo,
+     * 任意分辨率下所有按钮完整显示, 不会出现按钮过大且渲染不全。
+     */
+    private class TitleLayout(
+        val scale: Float,
+        val btnW: Int, val btnH: Int, val iconSz: Int, val gap: Int, val radius: Int,
+        val bigStartY: Int,
+        val smH: Int, val smIconSz: Int, val smStartY: Int, val smTotalW: Int,
+        val logoH: Int, val logoW: Int, val logoY: Int,
+    )
+
+    private fun computeLayout(): TitleLayout {
+        // 大按钮列基准高度
+        val columnBaseH = BIG_BTNS.size * BTN_H + (BIG_BTNS.size - 1) * BTN_GAP
+        // 预留: 底部版本信息行(10+14) + 小按钮行(SMALL_H+8) + 顶部边距(16)
+        val reserved = 24 + (SMALL_H + 8) + (LOGO_DEST_H + 16) + 16
+        val availH = (height - reserved).coerceAtLeast(BTN_H / 2)
+        var scale = minOf(
+            1f,
+            availH.toFloat() / columnBaseH,
+            (width - START_X - 8).toFloat() / BTN_W,
+        )
+        scale = scale.coerceIn(0.3f, 1f)
+
+        val btnW = (BTN_W * scale).roundToInt().coerceAtLeast(100)
+        val btnH = (BTN_H * scale).roundToInt().coerceAtLeast(18)
+        val iconSz = (ICON_SZ * scale).roundToInt().coerceAtLeast(10)
+        val gap = (BTN_GAP * scale).roundToInt().coerceAtLeast(4)
+        val radius = (6f * scale).roundToInt().coerceIn(2, 6)
+
+        val columnH = BIG_BTNS.size * btnH + (BIG_BTNS.size - 1) * gap
+        // 【NEW】按钮列下移: Singleplayer 位于屏幕左侧中部偏上一点点, 其余按钮在其下方
+        val bigStartY = ((height - columnH) / 2 + height / 24).coerceAtLeast(56)
+
+        val smH = (SMALL_H * scale).roundToInt().coerceAtLeast(12)
+        val smIconSz = (SM_ICON_SZ * scale).roundToInt().coerceAtLeast(8)
+        val smStartY = height - 10 - smH - 8
+        val smTotalW = SMALL_BTNS.sumOf { smBtnWidth(it, smIconSz) + 8 } - 8
+
+        val logoH = (LOGO_DEST_H * scale).roundToInt().coerceAtLeast(12)
+        val logoW = (logoH.toFloat() * LOGO_SRC_W / LOGO_SRC_H).roundToInt()
+        val logoY = (bigStartY - logoH - 16).coerceAtLeast(2)
+
+        return TitleLayout(scale, btnW, btnH, iconSz, gap, radius,
+            bigStartY, smH, smIconSz, smStartY, smTotalW, logoH, logoW, logoY)
+    }
 
     private var toggledAtMs = System.currentTimeMillis()
     private var hoveredBig = -1
@@ -117,52 +179,94 @@ class CustomTitleScreen : Screen(Component.literal("LiquidBounce")) {
             }
         }
 
-        // ======== LiquidBounce Logo (替代 Minecraft 标题) ========
-        val bigStartY0 = height / 2 - (BIG_BTNS.size * (BTN_H + BTN_GAP)) / 2 - 20
-        val logoY = bigStartY0 - LOGO_DEST_H - 16
-        if (logoY > 0) {
+        // ======== 【NEW】自适应布局 ========
+        val layout = computeLayout()
+
+        // ======== LiquidBounce Logo (替代 Minecraft 标题, 随比例缩放) ========
+        if (layout.logoY > 0) {
             ctx.blit(
                 RenderPipelines.GUI_TEXTURED,
                 LOGO_TEX,
-                START_X, logoY,
+                START_X, layout.logoY,
                 0f, 0f,
-                LOGO_DEST_W, LOGO_DEST_H,
+                layout.logoW, layout.logoH,
                 LOGO_SRC_W, LOGO_SRC_H,
                 LOGO_SRC_W, LOGO_SRC_H
             )
         }
 
         // ======== 大按钮 (左侧主列) ========
-        val bigStartY = bigStartY0
         for ((i, btn) in BIG_BTNS.withIndex()) {
             val prog = animProgress(i)
             if (prog <= 0.01f) continue
             val offX = ((1f - prog) * -260f).roundToInt()
             val x = START_X + offX
-            val y = bigStartY + i * (BTN_H + BTN_GAP)
-            val hovered = mouseX in x..(x + BTN_W) && mouseY in y..(y + BTN_H) && offX == 0
+            val y = layout.bigStartY + i * (layout.btnH + layout.gap)
+            val hovered = mouseX in x..(x + layout.btnW) && mouseY in y..(y + layout.btnH) && offX == 0
             if (hovered) hoveredBig = i
             val press = pressScale(i)
-            drawBigBtn(ctx, btn, x, y, hovered, press)
+            drawBigBtn(ctx, btn, x, y, layout, hovered, press)
         }
 
-        // ======== 小按钮行 ========
-        val smStartY = bigStartY + BIG_BTNS.size * (BTN_H + BTN_GAP) + 8
-        var smX = START_X
+        // ======== 小按钮行 (右对齐, 位于右下角版本信息上方) ========
+        var smX = width - layout.smTotalW - 4
         for ((i, btn) in SMALL_BTNS.withIndex()) {
             val prog = animProgress(BIG_BTNS.size + i)
-            if (prog <= 0.01f) { smX += smBtnWidth(btn) + 8; continue }
-            val offX = ((1f - prog) * -80f).roundToInt()
+            val w = smBtnWidth(btn, layout.smIconSz)
+            if (prog <= 0.01f) { smX += w + 8; continue }
+            val offX = ((1f - prog) * 80f).roundToInt()
             val x = smX + offX
-            val w = smBtnWidth(btn)
-            val hovered = mouseX in x..(x + w) && mouseY in smStartY..(smStartY + SMALL_H) && offX == 0
+            val hovered = mouseX in x..(x + w) && mouseY in layout.smStartY..(layout.smStartY + layout.smH) && offX == 0
             if (hovered) hoveredSm = i
             val press = if (pressedSm == i) pressScale(BIG_BTNS.size + i) else 1f
-            drawSmBtn(ctx, btn, x, smStartY, w, hovered, press)
+            drawSmBtn(ctx, btn, x, layout.smStartY, w, layout, hovered, press)
             smX += w + 8
         }
 
-        ctx.text(font, "LiquidBounce", START_X, height - 24, TEXT_SMALL, false)
+        // ======== 【NEW】还原原版版本信息: 左下角版本号 + 右下角版权 ========
+        var versionString = "Minecraft " + SharedConstants.getCurrentVersion().name()
+        if (Minecraft.getInstance().isDemo()) {
+            versionString = "$versionString Demo"
+        }
+        ctx.text(font, versionString, 2, height - 10, TEXT_SMALL, false)
+
+        val copyrightText = net.minecraft.network.chat.Component.translatable("title.credits")
+        val copyrightW = font.width(copyrightText)
+        ctx.text(font, copyrightText, width - copyrightW - 2, height - 10, TEXT_SMALL, false)
+
+        // 【NEW】LiquidBounce 标识移至右上角 (原左下角)
+        ctx.text(font, "LiquidBounce", width - font.width("LiquidBounce") - 4, 4, TEXT_SMALL, false)
+
+        // ======== 【NEW】账号管理器按钮 (右上方偏下, 高度≈1.5倍大按钮, 长度更短) ========
+        drawAccountButton(ctx, mouseX, mouseY)
+    }
+
+    /** 【NEW】账号管理器按钮几何 (渲染与点击共用) */
+    private fun accountButtonRect(): IntArray {
+        val h = (BTN_H * 1.5f).roundToInt()
+        val w = 220
+        val x = width - w - 40
+        val y = 30
+        return intArrayOf(x, y, w, h)
+    }
+
+    private fun drawAccountButton(ctx: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        val font = font
+        val (ax, ay, aw, ah) = accountButtonRect()
+        val hovered = mouseX in ax..(ax + aw) && mouseY in ay..(ay + ah)
+        fillRounded(ctx, ax, ay, ax + aw, ay + ah, 6, if (hovered) BUTTON_HOVER else BUTTON_BG)
+
+        // 左侧: 当前玩家皮肤头像
+        val faceSz = ah - 14
+        drawAccountHead(ctx, currentSkin(), ax + 8, ay + 7, faceSz)
+
+        // 右侧: 账号名 + 游玩时间
+        val name = runCatching { Minecraft.getInstance().user.name }.getOrDefault("Player")
+        val maxNameW = aw - faceSz - 24
+        val displayName = if (font.width(name) > maxNameW) font.plainSubstrByWidth(name, maxNameW - 8) + "…" else name
+        ctx.text(font, displayName, ax + faceSz + 16, ay + (ah / 2) - 11, TEXT_MAIN, false)
+        val timeText = "本次游玩: " + SessionClock.playTimeText()
+        ctx.text(font, timeText, ax + faceSz + 16, ay + (ah / 2) + 1, TEXT_SMALL, false)
     }
 
     // ==================== 交互 ====================
@@ -174,11 +278,20 @@ class CustomTitleScreen : Screen(Component.literal("LiquidBounce")) {
         val mx = click.x.toInt()
         val my = click.y.toInt()
 
+        // 【NEW】点击判定与渲染共用同一份自适应几何, 缩放后依然精确
+        val layout = computeLayout()
+
+        // 【NEW】账号管理器按钮
+        val (ax, ay, aw, ah) = accountButtonRect()
+        if (mx in ax..(ax + aw) && my in ay..(ay + ah)) {
+            Minecraft.getInstance().gui.setScreen(AccountManagerScreen(this))
+            return true
+        }
+
         // 大按钮
-        val bigStartY = height / 2 - (BIG_BTNS.size * (BTN_H + BTN_GAP)) / 2 - 20
         for ((i, btn) in BIG_BTNS.withIndex()) {
-            val y = bigStartY + i * (BTN_H + BTN_GAP)
-            if (mx in START_X..(START_X + BTN_W) && my in y..(y + BTN_H)) {
+            val y = layout.bigStartY + i * (layout.btnH + layout.gap)
+            if (mx in START_X..(START_X + layout.btnW) && my in y..(y + layout.btnH)) {
                 pressedBig = i
                 pressedAtMs = System.currentTimeMillis()
                 pendingClick = { btn.onClick(this) }
@@ -186,12 +299,11 @@ class CustomTitleScreen : Screen(Component.literal("LiquidBounce")) {
             }
         }
 
-        // 小按钮
-        val smStartY = bigStartY + BIG_BTNS.size * (BTN_H + BTN_GAP) + 8
-        var smX = START_X
+        // 小按钮 (右对齐, 与渲染位置一致)
+        var smX = width - layout.smTotalW - 4
         for ((i, btn) in SMALL_BTNS.withIndex()) {
-            val w = smBtnWidth(btn)
-            if (mx in smX..(smX + w) && my in smStartY..(smStartY + SMALL_H)) {
+            val w = smBtnWidth(btn, layout.smIconSz)
+            if (mx in smX..(smX + w) && my in layout.smStartY..(layout.smStartY + layout.smH)) {
                 pressedSm = i
                 pressedAtMs = System.currentTimeMillis()
                 pendingClick = { btn.onClick(this) }
@@ -205,28 +317,29 @@ class CustomTitleScreen : Screen(Component.literal("LiquidBounce")) {
 
     // ==================== 大按钮绘制 (PNG图标 + 对齐 ThemeMod) ====================
 
-    private fun drawBigBtn(ctx: GuiGraphicsExtractor, btn: BigBtn, x: Int, y: Int, hovered: Boolean, press: Float) {
-        val bw = (BTN_W * press).roundToInt().coerceAtLeast(1)
-        val bh = (BTN_H * press).roundToInt().coerceAtLeast(1)
-        val bx = x + (BTN_W - bw) / 2
-        val by = y + (BTN_H - bh) / 2
-        val r = 6
+    private fun drawBigBtn(ctx: GuiGraphicsExtractor, btn: BigBtn, x: Int, y: Int, layout: TitleLayout, hovered: Boolean, press: Float) {
+        val bw = (layout.btnW * press).roundToInt().coerceAtLeast(1)
+        val bh = (layout.btnH * press).roundToInt().coerceAtLeast(1)
+        val bx = x + (layout.btnW - bw) / 2
+        val by = y + (layout.btnH - bh) / 2
+        val r = layout.radius
 
         // 深灰圆角背景
         fillRounded(ctx, bx, by, bx + bw, by + bh, r, if (hovered) BUTTON_HOVER else BUTTON_BG)
 
         // 图标底板 (左侧方格)
+        val iconSz = layout.iconSz
         val ix = bx + 8
-        val iy = by + (bh - ICON_SZ) / 2
-        fillRounded(ctx, ix, iy, ix + ICON_SZ, iy + ICON_SZ, 3, if (hovered) ICON_PLATE_HV else ICON_PLATE)
+        val iy = by + (bh - iconSz) / 2
+        fillRounded(ctx, ix, iy, ix + iconSz, iy + iconSz, 3, if (hovered) ICON_PLATE_HV else ICON_PLATE)
 
         // 图标 (PNG blit 或文字缩写)
         if (btn.icon != null) {
-            drawIcon(ctx, btn.icon, ix, iy, ICON_SZ)
+            drawIcon(ctx, btn.icon, ix, iy, iconSz)
         } else {
             val lw = font.width(btn.fallback)
             val lh = font.lineHeight
-            ctx.text(font, btn.fallback, ix + (ICON_SZ - lw) / 2, iy + (ICON_SZ - lh) / 2, TEXT_MAIN, false)
+            ctx.text(font, btn.fallback, ix + (iconSz - lw) / 2, iy + (iconSz - lh) / 2, TEXT_MAIN, false)
         }
 
         // 按钮标题
@@ -235,18 +348,18 @@ class CustomTitleScreen : Screen(Component.literal("LiquidBounce")) {
 
     // ==================== 小按钮绘制 (PNG图标) ====================
 
-    private fun drawSmBtn(ctx: GuiGraphicsExtractor, btn: SmBtn, x: Int, y: Int, w: Int, hovered: Boolean, press: Float) {
+    private fun drawSmBtn(ctx: GuiGraphicsExtractor, btn: SmBtn, x: Int, y: Int, w: Int, layout: TitleLayout, hovered: Boolean, press: Float) {
         val pw = (w * press).roundToInt().coerceAtLeast(1)
-        val ph = (SMALL_H * press).roundToInt().coerceAtLeast(1)
+        val ph = (layout.smH * press).roundToInt().coerceAtLeast(1)
         val px = x + (w - pw) / 2
-        val py = y + (SMALL_H - ph) / 2
+        val py = y + (layout.smH - ph) / 2
 
         fillRounded(ctx, px, py, px + pw, py + ph, 4, if (hovered) SMALL_HOVER else SMALL_BG)
 
         var textX = px
         // 图标 (如有)
         if (btn.icon != null) {
-            val iconSize = SM_ICON_SZ
+            val iconSize = layout.smIconSz
             val iconY = py + (ph - iconSize) / 2
             drawIcon(ctx, btn.icon, px + 4, iconY, iconSize)
             textX = px + 4 + iconSize + 4
@@ -277,8 +390,8 @@ class CustomTitleScreen : Screen(Component.literal("LiquidBounce")) {
         )
     }
 
-    private fun smBtnWidth(btn: SmBtn): Int {
-        val iconW = if (btn.icon != null) SM_ICON_SZ + 8 else 0
+    private fun smBtnWidth(btn: SmBtn, smIconSz: Int = SM_ICON_SZ): Int {
+        val iconW = if (btn.icon != null) smIconSz + 8 else 0
         return font.width(btn.title) + iconW + 16
     }
 

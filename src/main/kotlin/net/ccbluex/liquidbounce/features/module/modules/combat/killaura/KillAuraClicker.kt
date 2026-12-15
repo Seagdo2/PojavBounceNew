@@ -24,9 +24,9 @@ import net.ccbluex.liquidbounce.features.module.modules.combat.killaura.ModuleKi
 import net.ccbluex.liquidbounce.features.module.modules.combat.killaura.features.KillAuraAutoBlock
 import net.ccbluex.liquidbounce.features.module.modules.combat.velocity.mode.VelocityReduce
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleMultiActions
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleDebug
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleDebug.debugGeometry
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleDebug.debugParameter
+import net.ccbluex.liquidbounce.features.module.modules.render.debug.DebuggedPoint
+import net.ccbluex.liquidbounce.features.module.modules.render.debug.debugGeometry
+import net.ccbluex.liquidbounce.features.module.modules.render.debug.debugParameter
 import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.ccbluex.liquidbounce.utils.aiming.data.Rotation
 import net.ccbluex.liquidbounce.utils.aiming.utils.canSeeBox
@@ -36,15 +36,14 @@ import net.ccbluex.liquidbounce.utils.clicking.ItemCooldown
 import net.ccbluex.liquidbounce.utils.client.mc
 import net.ccbluex.liquidbounce.utils.client.network
 import net.ccbluex.liquidbounce.utils.client.player
-import net.ccbluex.liquidbounce.utils.network.send1_11_1OpenInventory
-import net.ccbluex.liquidbounce.utils.network.sendCloseInventory
-import net.ccbluex.liquidbounce.utils.entity.PositionExtrapolation
+import net.ccbluex.liquidbounce.utils.entity.PlayerSimulationCache
 import net.ccbluex.liquidbounce.utils.entity.getBoundingBoxAt
 import net.ccbluex.liquidbounce.utils.entity.isBlockingServerside
 import net.ccbluex.liquidbounce.utils.entity.wouldBlockHit
 import net.ccbluex.liquidbounce.utils.inventory.InventoryManager
+import net.ccbluex.liquidbounce.utils.network.send1_11_1OpenInventory
+import net.ccbluex.liquidbounce.utils.network.sendCloseInventory
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.PosRot
-import kotlin.math.round
 
 object KillAuraClicker : Clicker<ModuleKillAura>(
     ModuleKillAura,
@@ -81,9 +80,9 @@ object KillAuraClicker : Clicker<ModuleKillAura>(
                 return false
             }
 
-            val futurePos = PositionExtrapolation.getBestForEntity(player)
+            val futurePos = PlayerSimulationCache.extrapolate(player)
                 .getPositionInTicks(ticks)
-            val futureTargetPos = PositionExtrapolation.getBestForEntity(target)
+            val futureTargetPos = PlayerSimulationCache.extrapolate(target)
                 .getPositionInTicks(ticks)
 
             val ownEyePos = futurePos.add(0.0, player.getEyeHeight(player.pose).toDouble(), 0.0)
@@ -95,9 +94,9 @@ object KillAuraClicker : Clicker<ModuleKillAura>(
                 range = ModuleKillAura.range.interactionRange.toDouble(),
                 wallsRange = ModuleKillAura.range.interactionThroughWallsRange.toDouble()
             )
-            debugParameter("Is Exiting Range On ${round(ticks)}") { isExitingRange }
+            debugParameter("Is Exiting Range") { isExitingRange }
             if (isExitingRange) {
-                debugGeometry("Exiting") { ModuleDebug.DebuggedPoint(futurePos, Color4b.RED, 0.4) }
+                debugGeometry("Exiting") { DebuggedPoint(futurePos, Color4b.RED, 0.4) }
             }
 
             return isExitingRange
@@ -157,6 +156,11 @@ object KillAuraClicker : Clicker<ModuleKillAura>(
                     player.horizontalCollision
                 )
             )
+        }
+
+        // 【BlockHit / Predict】先举手再命中：让服务端看到"先格挡、后命中"的顺序
+        if (KillAuraAutoBlock.enabled && KillAuraAutoBlock.isBlockHitPredict) {
+            KillAuraAutoBlock.startBlocking()
         }
 
         // Run the attack

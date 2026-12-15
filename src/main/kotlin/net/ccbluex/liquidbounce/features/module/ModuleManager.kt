@@ -20,6 +20,27 @@ package net.ccbluex.liquidbounce.features.module
 
 import it.unimi.dsi.fastutil.objects.ObjectRBTreeSet
 import it.unimi.dsi.fastutil.objects.Reference2ObjectArrayMap
+import gp.pro.GpBootstrap
+import gp.pro.ModuleAimAssist
+import gp.pro.ModuleArmorBreak
+import gp.pro.ModuleBlockHit
+import gp.pro.ModuleTelly
+import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleAutoMace
+import gp.pro.ModuleNewRender
+import gp.pro.ModuleSilentAura
+import gp.pro.ModuleSpeedTelly
+import gp.pro.ModuleAutoCloseChest
+import gp.pro.ModuleBlockRate
+import gp.pro.ModuleDelayBlink
+import gp.pro.ModuleFireballCheck
+import gp.pro.ModuleKillEffect
+import gp.pro.ModuleMoreDamage
+import gp.pro.ModuleNoEsc
+import gp.pro.ModuleNoGui
+import gp.pro.ModuleSaveArmor
+import gp.pro.ModuleTargetFilter
+import gp.pro.ModuleTurning
+import gp.pro.ModuleViaPacketFix
 import net.ccbluex.liquidbounce.config.ConfigSystem
 import net.ccbluex.liquidbounce.config.autoconfig.AutoConfig
 import net.ccbluex.liquidbounce.config.types.VALUE_NAME_ORDER
@@ -31,9 +52,21 @@ import net.ccbluex.liquidbounce.event.events.WorldChangeEvent
 import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.event.sequenceHandler
 import net.ccbluex.liquidbounce.event.tickUntil
+import net.ccbluex.liquidbounce.features.addon.AddonApi
+import net.ccbluex.liquidbounce.features.module.modules.misc.ModuleTranslation
+import net.ccbluex.liquidbounce.features.module.modules.player.ModuleGapple
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleArrayList
+import net.ccbluex.liquidbounce.features.module.modules.render.animations.ModuleAnimations
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleArmorDurability
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleInfoRender
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleKeybindsHud
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleLogo
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleOpaiDynamicIsland
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleNotifications
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleSolsticeModernTargetInfo
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleSolsticeNotification
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleSolsticeWatermark
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleAimbot
-import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleAutoClicker
-import net.ccbluex.liquidbounce.features.module.modules.world.automobheal.AutoMobHeal
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleAutoLeave
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleAutoRod
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleAutoShoot
@@ -46,9 +79,10 @@ import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleNoMissCoold
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleSuperKnockback
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleSwordBlock
 import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleTickBase
-import net.ccbluex.liquidbounce.features.module.modules.combat.ModuleTimerRange
 import net.ccbluex.liquidbounce.features.module.modules.combat.aimbot.ModuleAutoBow
 import net.ccbluex.liquidbounce.features.module.modules.combat.autoarmor.ModuleAutoArmor
+import net.ccbluex.liquidbounce.features.module.modules.combat.autoclicker.ModuleAutoClicker
+import net.ccbluex.liquidbounce.features.module.modules.combat.autoclicker.ModuleTriggerBot
 import net.ccbluex.liquidbounce.features.module.modules.combat.backtrack.ModuleBacktrack
 import net.ccbluex.liquidbounce.features.module.modules.combat.criticals.ModuleCriticals
 import net.ccbluex.liquidbounce.features.module.modules.combat.crystalaura.ModuleCrystalAura
@@ -60,7 +94,6 @@ import net.ccbluex.liquidbounce.features.module.modules.combat.velocity.ModuleVe
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleAbortBreaking
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleAntiHunger
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleAntiReducedDebugInfo
-import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleClickTp
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleClip
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleDamage
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleExtendedFirework
@@ -70,12 +103,13 @@ import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleMoreCarry
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleMultiActions
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleNameCollector
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleNoPitchLimit
+import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleOldRegen
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModulePingSpoof
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModulePlugins
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModulePortalMenu
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleResetVL
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleSleepWalker
-import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleTimeShift
+import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleTeleportReach
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleVehicleOneHit
 import net.ccbluex.liquidbounce.features.module.modules.exploit.ModuleYggdrasilSignatureFix
 import net.ccbluex.liquidbounce.features.module.modules.exploit.disabler.ModuleDisabler
@@ -91,7 +125,6 @@ import net.ccbluex.liquidbounce.features.module.modules.`fun`.ModuleVomit
 import net.ccbluex.liquidbounce.features.module.modules.`fun`.notebot.ModuleNotebot
 import net.ccbluex.liquidbounce.features.module.modules.misc.ModuleAntiCheatDetect
 import net.ccbluex.liquidbounce.features.module.modules.misc.ModuleAntiStaff
-import net.ccbluex.liquidbounce.features.module.modules.misc.ModuleTranslation
 import net.ccbluex.liquidbounce.features.module.modules.misc.ModuleAutoAccount
 import net.ccbluex.liquidbounce.features.module.modules.misc.ModuleAutoChatGame
 import net.ccbluex.liquidbounce.features.module.modules.misc.ModuleAutoConfig
@@ -133,15 +166,14 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleNoPose
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleNoPush
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleParkour
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleSafeWalk
+import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleSnapTap
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleSneak
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleSprint
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleStrafe
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleTargetStrafe
-import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleTeleport
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleTridentBoost
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleVehicleBoost
 import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleVehicleControl
-import net.ccbluex.liquidbounce.features.module.modules.movement.ModuleSnapTap
 import net.ccbluex.liquidbounce.features.module.modules.movement.autododge.ModuleAutoDodge
 import net.ccbluex.liquidbounce.features.module.modules.movement.elytrafly.ModuleElytraFly
 import net.ccbluex.liquidbounce.features.module.modules.movement.fly.ModuleFly
@@ -159,6 +191,7 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.terrainspeed.Mo
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAntiAFK
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAntiExploit
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoBreak
+import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoCrafter
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoFish
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoRespawn
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoWalk
@@ -178,15 +211,13 @@ import net.ccbluex.liquidbounce.features.module.modules.player.ModuleReplenish
 import net.ccbluex.liquidbounce.features.module.modules.player.ModuleSmartEat
 import net.ccbluex.liquidbounce.features.module.modules.player.antivoid.ModuleAntiVoid
 import net.ccbluex.liquidbounce.features.module.modules.player.autobuff.ModuleAutoBuff
-import net.ccbluex.liquidbounce.features.module.modules.player.ModuleAutoCrafter
-import net.ccbluex.liquidbounce.features.module.modules.player.autoqueue.ModuleAutoQueue
 import net.ccbluex.liquidbounce.features.module.modules.player.autodeposit.ModuleAutoDeposit
+import net.ccbluex.liquidbounce.features.module.modules.player.autoqueue.ModuleAutoQueue
 import net.ccbluex.liquidbounce.features.module.modules.player.autoshop.ModuleAutoShop
 import net.ccbluex.liquidbounce.features.module.modules.player.cheststealer.ModuleChestStealer
 import net.ccbluex.liquidbounce.features.module.modules.player.invcleaner.ModuleInventoryCleaner
 import net.ccbluex.liquidbounce.features.module.modules.player.nofall.ModuleNoFall
 import net.ccbluex.liquidbounce.features.module.modules.player.offhand.ModuleOffhand
-import net.ccbluex.liquidbounce.features.module.modules.render.animations.ModuleAnimations
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleAntiBlind
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleAspect
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleAutoF5
@@ -199,24 +230,17 @@ import net.ccbluex.liquidbounce.features.module.modules.render.ModuleChams
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleCombineMobs
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleCrystalView
-import net.ccbluex.liquidbounce.features.module.modules.render.customambience.ModuleCustomAmbience
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleDamageParticles
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleDebug
+import net.ccbluex.liquidbounce.features.module.modules.render.debug.ModuleDebug
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleFreeCam
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleFreeLook
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleFullBright
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleDynamicIsland
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHoleESP
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleArrayList
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleHud
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleItemChams
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleItemESP
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleSolsticeModernTargetInfo
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleNotifications
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleItemTags
-import net.ccbluex.liquidbounce.features.module.modules.render.jumpeffect.ModuleJumpEffect
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleLogoffSpot
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleSolsticeNotification
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleMobOwners
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleNewChunks
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleNoBob
@@ -228,7 +252,7 @@ import net.ccbluex.liquidbounce.features.module.modules.render.ModuleProphuntESP
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleProtectionZones
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleQuickPerspectiveSwap
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleRadar
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleRotations
+import net.ccbluex.liquidbounce.features.module.modules.render.ModuleScoreboard
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleSilentHotbar
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleSkinChanger
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleSmoothCamera
@@ -236,27 +260,29 @@ import net.ccbluex.liquidbounce.features.module.modules.render.ModuleStorageESP
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleTNTTimer
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleTracers
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleTrueSight
-import net.ccbluex.liquidbounce.features.module.modules.render.ModuleSolsticeWatermark
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleVoidESP
-import net.ccbluex.liquidbounce.features.module.modules.render.wings.ModuleWings
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleXRay
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleZoom
 import net.ccbluex.liquidbounce.features.module.modules.render.cameraclip.ModuleCameraClip
 import net.ccbluex.liquidbounce.features.module.modules.render.crosshair.ModuleCrosshair
+import net.ccbluex.liquidbounce.features.module.modules.render.customambience.ModuleCustomAmbience
 import net.ccbluex.liquidbounce.features.module.modules.render.esp.ModuleESP
 import net.ccbluex.liquidbounce.features.module.modules.render.hats.ModuleHats
 import net.ccbluex.liquidbounce.features.module.modules.render.hitfx.ModuleHitFX
+import net.ccbluex.liquidbounce.features.module.modules.render.jumpeffect.ModuleJumpEffect
 import net.ccbluex.liquidbounce.features.module.modules.render.murdermystery.ModuleMurderMystery
 import net.ccbluex.liquidbounce.features.module.modules.render.nametags.ModuleNametags
 import net.ccbluex.liquidbounce.features.module.modules.render.potionfx.ModulePotionFX
 import net.ccbluex.liquidbounce.features.module.modules.render.totemeffect.ModuleTotemEffect
 import net.ccbluex.liquidbounce.features.module.modules.render.trajectories.ModuleTrajectories
+import net.ccbluex.liquidbounce.features.module.modules.render.wings.ModuleWings
 import net.ccbluex.liquidbounce.features.module.modules.world.ModuleAirPlace
 import net.ccbluex.liquidbounce.features.module.modules.world.ModuleAutoDisable
 import net.ccbluex.liquidbounce.features.module.modules.world.ModuleAutoTool
 import net.ccbluex.liquidbounce.features.module.modules.world.ModuleBedDefender
 import net.ccbluex.liquidbounce.features.module.modules.world.ModuleBlockIn
 import net.ccbluex.liquidbounce.features.module.modules.world.ModuleBlockTrap
+import net.ccbluex.liquidbounce.features.module.modules.world.ModuleClutch
 import net.ccbluex.liquidbounce.features.module.modules.world.ModuleExtinguish
 import net.ccbluex.liquidbounce.features.module.modules.world.ModuleFastBreak
 import net.ccbluex.liquidbounce.features.module.modules.world.ModuleFastPlace
@@ -271,12 +297,12 @@ import net.ccbluex.liquidbounce.features.module.modules.world.ModuleSurround
 import net.ccbluex.liquidbounce.features.module.modules.world.ModuleTimer
 import net.ccbluex.liquidbounce.features.module.modules.world.autobuild.ModuleAutoBuild
 import net.ccbluex.liquidbounce.features.module.modules.world.autofarm.ModuleAutoFarm
+import net.ccbluex.liquidbounce.features.module.modules.world.automobheal.AutoMobHeal
 import net.ccbluex.liquidbounce.features.module.modules.world.fucker.ModuleFucker
 import net.ccbluex.liquidbounce.features.module.modules.world.nuker.ModuleNuker
 import net.ccbluex.liquidbounce.features.module.modules.world.packetmine.ModulePacketMine
 import net.ccbluex.liquidbounce.features.module.modules.world.scaffold.ModuleScaffold
 import net.ccbluex.liquidbounce.features.module.modules.world.traps.ModuleAutoTrap
-import net.ccbluex.liquidbounce.features.addon.AddonApi
 import net.ccbluex.liquidbounce.utils.client.clientStartDurationMs
 import net.ccbluex.liquidbounce.utils.client.inGame
 import net.ccbluex.liquidbounce.utils.client.logger
@@ -479,7 +505,6 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleKillAura,
             ModuleTpAura,
             ModuleSuperKnockback,
-            ModuleTimerRange,
             ModuleTickBase,
             ModuleVelocity,
             ModuleBacktrack,
@@ -489,6 +514,7 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleMaceKill,
             ModuleSpearKill,
             ModuleNoMissCooldown,
+            ModuleTriggerBot,
 
             // Exploit
             ModuleAbortBreaking,
@@ -513,9 +539,8 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleVehicleOneHit,
             ModuleServerCrasher,
             ModuleDupe,
-            ModuleClickTp,
-            ModuleTimeShift,
-            ModuleTeleport,
+            ModuleTeleportReach,
+            ModuleOldRegen,
             ModulePhase,
             ModuleYggdrasilSignatureFix,
 
@@ -552,7 +577,6 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleTargetLock,
             ModuleAutoPearl,
             ModuleAntiStaff,
-            ModuleTranslation,
             ModuleFlagCheck,
             ModulePacketLogger,
             ModuleDebugRecorder,
@@ -631,7 +655,6 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModulePotionSpoof,
 
             // Render
-            ModuleAnimations,
             ModuleAntiBlind,
             ModuleBetterInventory,
             ModuleBlockESP,
@@ -645,38 +668,32 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleLogoffSpot,
             ModuleFreeCam,
             ModuleSmoothCamera,
-            ModuleSolsticeWatermark,
             ModuleFreeLook,
             ModuleFullBright,
             ModuleHoleESP,
             ModuleHud,
-            ModuleDynamicIsland,
             ModuleHats,
             ModuleItemESP,
             ModuleItemTags,
             ModuleJumpEffect,
             ModuleMobOwners,
-            ModuleSolsticeModernTargetInfo,
             ModuleMurderMystery,
             ModuleHitFX,
             ModuleNametags,
-            ModuleSolsticeNotification,
             ModuleCombineMobs,
             ModuleAspect,
             ModuleAutoF5,
             ModuleChams,
             ModuleBedPlates,
             ModuleNoBob,
-            ModuleArrayList,
             ModuleNoFov,
             ModuleNoHurtCam,
             ModuleNoSwing,
             ModuleCustomAmbience,
             ModuleProphuntESP,
-            ModuleNotifications,
             ModuleQuickPerspectiveSwap,
             ModuleRadar,
-            ModuleRotations,
+            ModuleScoreboard,
             ModuleSilentHotbar,
             ModuleStorageESP,
             ModuleTNTTimer,
@@ -687,6 +704,17 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleXRay,
             ModuleDebug,
             ModuleZoom,
+            ModuleArrayList,
+            ModuleAnimations,
+            ModuleOpaiDynamicIsland,
+            ModuleNotifications,
+            ModuleSolsticeModernTargetInfo,
+            ModuleSolsticeNotification,
+            ModuleSolsticeWatermark,
+            ModuleLogo,
+            ModuleKeybindsHud,
+            ModuleInfoRender,
+            ModuleArmorDurability,
             ModuleItemChams,
             ModuleCrystalView,
             ModuleSkinChanger,
@@ -714,6 +742,7 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModuleLiquidPlace,
             ModuleProjectilePuncher,
             ModuleScaffold,
+            ModuleClutch,
             ModuleTimer,
             ModuleNuker,
             ModuleExtinguish,
@@ -723,7 +752,31 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             ModulePacketMine,
             ModuleHoleFiller,
             ModuleStrongholdFinder,
+            ModuleTranslation,
             ModuleNoInterpolation,
+
+            // GP Pro (Add+)
+            ModuleArmorBreak,
+            ModuleNewRender,
+            ModuleAimAssist,
+            ModuleBlockHit,
+            ModuleSilentAura,
+            ModuleSpeedTelly,
+            ModuleTelly,
+            ModuleAutoMace,
+            ModuleMoreDamage,
+            ModuleGapple,
+            ModuleTurning,
+            ModuleNoEsc,
+            ModuleSaveArmor,
+            ModuleAutoCloseChest,
+            ModuleViaPacketFix,
+            ModuleBlockRate,
+            ModuleFireballCheck,
+            ModuleKillEffect,
+            ModuleNoGui,
+            ModuleTargetFilter,
+            ModuleDelayBlink,
         )
 
         builtin.forEach { module ->
@@ -731,6 +784,9 @@ object ModuleManager : EventListener, Collection<ClientModule> by modules {
             module.walkKeyPath()
             module.verifyFallbackDescription()
         }
+
+        // GP 附加功能监听器（ScaffoldHook / BetterFreezeController）
+        GpBootstrap.init()
     }
 
     fun addModule(module: ClientModule) {

@@ -21,7 +21,8 @@
 
 package net.ccbluex.liquidbounce.utils.entity
 
-import net.ccbluex.liquidbounce.common.ShapeFlag
+import net.ccbluex.agent.simulation.SimulatedInput
+import net.ccbluex.agent.simulation.SimulatedPlayer
 import net.ccbluex.liquidbounce.features.addon.AddonApi
 import net.ccbluex.liquidbounce.interfaces.ClientInputAddition
 import net.ccbluex.liquidbounce.interfaces.LocalPlayerAddition
@@ -29,6 +30,7 @@ import net.ccbluex.liquidbounce.utils.aiming.data.Rotation
 import net.ccbluex.liquidbounce.utils.block.DIRECTIONS_EXCLUDING_UP
 import net.ccbluex.liquidbounce.utils.block.isBlastResistant
 import net.ccbluex.liquidbounce.utils.block.raycast
+import net.ccbluex.liquidbounce.utils.block.withoutShapeChanges
 import net.ccbluex.liquidbounce.utils.client.isBlocksAttacksExisting
 import net.ccbluex.liquidbounce.utils.client.isOlderThanOrEqual1_8
 import net.ccbluex.liquidbounce.utils.client.mc
@@ -45,10 +47,10 @@ import net.ccbluex.liquidbounce.utils.math.minus
 import net.ccbluex.liquidbounce.utils.movement.DirectionalInput
 import net.ccbluex.liquidbounce.utils.movement.findEdgeCollision
 import net.ccbluex.liquidbounce.utils.world.anyMatched
-import net.ccbluex.liquidbounce.utils.world.findBlocksIntersects
 import net.minecraft.client.player.ClientInput
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Holder
 import net.minecraft.core.Position
 import net.minecraft.core.Vec3i
 import net.minecraft.core.component.DataComponents
@@ -60,6 +62,7 @@ import net.minecraft.util.Mth
 import net.minecraft.world.Difficulty
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.damagesource.DamageSource
+import net.minecraft.world.effect.MobEffect
 import net.minecraft.world.effect.MobEffects
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EquipmentSlot
@@ -90,7 +93,6 @@ import net.minecraft.world.phys.Vec2
 import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.shapes.EntityCollisionContext
 import net.minecraft.world.scores.DisplaySlot
-import net.minecraft.world.scores.PlayerTeam
 import java.lang.Math.fma
 import kotlin.math.acos
 import kotlin.math.cos
@@ -276,17 +278,13 @@ fun LocalPlayer.isCloseToEdge(
     distance: Double = 0.1,
     pos: Vec3 = this.position(),
 ): Boolean {
-    val simulatedInput = SimulatedPlayer.SimulatedPlayerInput.fromClientPlayer(directionalInput)
-    simulatedInput.set(
-        jump = false,
-        sneak = false
-    )
+    val simulatedInput = SimulatedInput.fromClientPlayer(directionalInput, jump = false, sneaking = false)
 
     val simulatedPlayer = SimulatedPlayer.fromClientPlayer(
         simulatedInput
     )
 
-    simulatedPlayer.pos = pos
+    simulatedPlayer.setPos(pos)
     simulatedPlayer.tick()
 
     val nextVelocity = simulatedPlayer.deltaMovement
@@ -304,7 +302,7 @@ fun LocalPlayer.isCloseToEdge(
         return true
     }
 
-    val playerPosInTwoTicks = simulatedPlayer.pos.add(nextVelocity.copy(y = 0.0))
+    val playerPosInTwoTicks = simulatedPlayer.position().add(nextVelocity.copy(y = 0.0))
 
     return wouldBeCloseToFallOff(pos) || wouldBeCloseToFallOff(playerPosInTwoTicks)
 }
@@ -332,6 +330,12 @@ fun LocalPlayer.canStep(height: Double = 1.0): Boolean {
     return this.level().getBlockCollisions(this, stepBox).allEmpty()
         && this.level().getBlockCollisions(this, offsetBox).anyNotEmpty()
 }
+
+fun LocalPlayer.isGroundWithin(height: Double): Boolean =
+    level().getBlockCollisions(this, boundingBox.move(0.0, -height, 0.0)).anyNotEmpty()
+
+/** Effect amplifier plus one, 0 without the effect. */
+fun LivingEntity.effectLevel(effect: Holder<MobEffect>): Int = getEffect(effect)?.amplifier?.plus(1) ?: 0
 
 fun getMovementDirectionOfInput(facingYaw: Float, input: DirectionalInput = DirectionalInput(player.input)): Float {
     var actualYaw = facingYaw
@@ -611,13 +615,12 @@ fun LivingEntity.getDamageFromExplosion(
     entityBoundingBox: AABB? = null,
     damageSource: DamageSource? = null,
 ): Float {
-    if (this.distanceToSqr(pos) > damageDistance) {
+    val distSqr = this.distanceToSqr(pos)
+    if (distSqr > damageDistance) {
         return 0f
     }
 
-    try {
-        ShapeFlag.noShapeChange = true
-
+    return withoutShapeChanges {
         val useTweakedMethod = exclude != null ||
             maxBlastResistance != null ||
             include != null ||
@@ -629,19 +632,14 @@ fun LivingEntity.getDamageFromExplosion(
             ServerExplosion.getSeenPercent(pos, this)
         }
 
-        val distanceDecay = 1.0 - (sqrt(this.distanceToSqr(pos)) / explosionRange.toDouble())
+        val distanceDecay = 1.0 - (sqrt(distSqr) / explosionRange.toDouble())
         val pre1 = exposure.toDouble() * distanceDecay
 
         val preprocessedDamage = (pre1 * pre1 + pre1) / 2.0 * 7.0 * explosionRange.toDouble() + 1.0
-        if (preprocessedDamage == 0.0) {
-            return 0f
-        }
 
         val actualDamageSource = damageSource
             ?: DamageSource(this.level().damageSources().explosion(null).typeHolder(), pos)
-        return getEffectiveDamage(actualDamageSource, preprocessedDamage.toFloat())
-    } finally {
-        ShapeFlag.noShapeChange = false
+        getEffectiveDamage(actualDamageSource, preprocessedDamage.toFloat())
     }
 }
 
@@ -651,7 +649,7 @@ fun LivingEntity.getDamageFromExplosion(
  * @see net.minecraft.world.level.ServerExplosion.getSeenPercent
  */
 @Suppress("NestedBlockDepth")
-fun LivingEntity.getExposureToExplosion(
+private fun LivingEntity.getExposureToExplosion(
     source: Vec3,
     exclude: Collection<BlockPos>?,
     include: BlockPos?,
@@ -668,9 +666,9 @@ fun LivingEntity.getExposureToExplosion(
         this
     )
 
-    val stepX = 1.0 / ((entityBoundingBox1.maxX - entityBoundingBox1.minX) * 2.0 + 1.0)
-    val stepY = 1.0 / ((entityBoundingBox1.maxY - entityBoundingBox1.minY) * 2.0 + 1.0)
-    val stepZ = 1.0 / ((entityBoundingBox1.maxZ - entityBoundingBox1.minZ) * 2.0 + 1.0)
+    val stepX = 1.0 / fma(entityBoundingBox1.xsize, 2.0, 1.0)
+    val stepY = 1.0 / fma(entityBoundingBox1.ysize, 2.0, 1.0)
+    val stepZ = 1.0 / fma(entityBoundingBox1.zsize, 2.0, 1.0)
 
     val offsetX = (1.0 - floor(1.0 / stepX) * stepX) / 2.0
     val offsetZ = (1.0 - floor(1.0 / stepZ) * stepZ) / 2.0
@@ -751,7 +749,7 @@ fun LivingEntity.getActualHealth(fromScoreboard: Boolean = true): Float {
     return health
 }
 
-private val HEALTH_KEYWORDS = listOf("❤", "HP", "Health", "Здоровья", "Здоровье")
+private val HEALTH_KEYWORDS = arrayOf("❤", "HP", "Health", "Здоровья", "Здоровье")
 
 fun LivingEntity.hasHealthScoreboard(): Boolean {
     if (this == player) return false
@@ -773,6 +771,17 @@ private fun LivingEntity.getHealthFromScoreboard(): Float? {
 fun Entity.getBoundingBoxAt(pos: Vec3): AABB {
     return boundingBox.move(pos - this.position())
 }
+
+fun Entity.getEyePositionAt(feet: Vec3): Vec3 = feet.add(0.0, eyeHeight.toDouble(), 0.0)
+
+/**
+ * Where the server last placed this entity. [Entity.position] only catches up while the entity ticks, so it falls
+ * behind while ticks are held back.
+ */
+val Entity.serverPosition: Vec3
+    get() = positionCodec.base
+
+fun Entity.serverBox(): AABB = getBoundingBoxAt(serverPosition)
 
 /**
  * Check if the entity collides with anything below his bounding box.
@@ -875,7 +884,7 @@ fun AABB.isOnMagmaBlock(): Boolean {
 
     // Scan the blocks in the bottom layer of the expanded box with the vanilla block scan API,
     // keeping the per-block collision shape check from the original implementation.
-    return world.findBlocksIntersects(expandedBox.setMaxY(expandedBox.minY))
+    return world.findBlocksIn(expandedBox.setMaxY(expandedBox.minY))
         .filterState { it.block is MagmaBlock }
         .anyMatched { pos, state ->
             val shape = state.getCollisionShape(world, pos)

@@ -230,35 +230,34 @@ data class InputBind(
          * Performs the platform (OS) specified render name of a modifier.
          */
         /**
-         * Android 环境下返回简化文本，避免特殊符号不兼容。
+         * PojavBounceNew (Android): 简化按键显示文本, 避免特殊符号在移动端不兼容。
          */
-        val platformRenderName: String get() {
-            // 检测是否为 Android 环境（无 PlatformUtils 依赖）
-            val isAndroid = System.getProperty("java.vendor")?.contains("Android") == true ||
-                System.getProperty("os.name")?.lowercase()?.contains("android") == true
-            return when {
-                isAndroid -> when (this) {
-                    SHIFT -> "Shift"
-                    CONTROL -> "Ctrl"
-                    ALT -> "Alt"
-                    SUPER -> "Super"
-                    else -> tag
+        val platformRenderName: String
+            get() {
+                val isAndroid = System.getProperty("java.vendor")?.contains("Android") == true ||
+                    System.getProperty("os.name")?.lowercase()?.contains("android") == true
+                return if (isAndroid) {
+                    when (this) {
+                        CONTROL -> "Ctrl"
+                        SUPER -> "Win"
+                        else -> tag
+                    }
+                } else {
+                    when (Util.getPlatform()) {
+                        Util.OS.WINDOWS -> when (this) {
+                            CONTROL -> "Ctrl"
+                            SUPER -> "\u229e"
+                            else -> tag
+                        }
+                        Util.OS.OSX -> when (this) {
+                            CONTROL -> "Cmd"
+                            SUPER -> "Command"
+                            else -> tag
+                        }
+                        else -> tag
+                    }
                 }
-                Util.getPlatform() == Util.OS.WINDOWS -> when (this) {
-                    CONTROL -> "Ctrl"
-                    SUPER -> "\u229e"
-                    else -> tag
-                }
-                Util.getPlatform() == Util.OS.OSX -> when (this) {
-                    SHIFT -> "\u21e7"
-                    CONTROL -> "^"
-                    ALT -> "\u2325"
-                    SUPER -> "\u2318"
-                    else -> tag
-                }
-                else -> tag
             }
-        }
 
         companion object {
             private val byName = Modifier.entries.makeLookupTable()

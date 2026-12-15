@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import net.ccbluex.agent.v26_3.defineGameTypes
 import net.ccbluex.liquidbounce.api.core.ApiConfig
 import net.ccbluex.liquidbounce.api.core.httpException
 import net.ccbluex.liquidbounce.api.core.ioScope
@@ -44,18 +45,17 @@ import net.ccbluex.liquidbounce.deeplearn.DeepLearningEngine
 import net.ccbluex.liquidbounce.deeplearn.ModelManager
 import net.ccbluex.liquidbounce.event.EventListener
 import net.ccbluex.liquidbounce.event.EventManager
-import net.ccbluex.liquidbounce.features.addon.AddonInstaller
-import net.ccbluex.liquidbounce.features.addon.AddonManager
 import net.ccbluex.liquidbounce.event.events.ClientShutdownEvent
 import net.ccbluex.liquidbounce.event.events.ClientStartEvent
 import net.ccbluex.liquidbounce.event.events.ScreenEvent
 import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.features.account.AccountManager
+import net.ccbluex.liquidbounce.features.addon.AddonInstaller
+import net.ccbluex.liquidbounce.features.addon.AddonManager
 import net.ccbluex.liquidbounce.features.blink.BlinkManager
 import net.ccbluex.liquidbounce.features.command.CommandManager
 import net.ccbluex.liquidbounce.features.cosmetic.ClientAccountManager
 import net.ccbluex.liquidbounce.features.cosmetic.CosmeticService
-import net.ccbluex.liquidbounce.features.creativetab.tabs.HeadsCreativeModeTab
 import net.ccbluex.liquidbounce.features.global.GlobalManager
 import net.ccbluex.liquidbounce.features.marketplace.MarketplaceItems
 import net.ccbluex.liquidbounce.features.marketplace.MarketplaceManager
@@ -75,25 +75,35 @@ import net.ccbluex.liquidbounce.integration.task.TaskManager
 import net.ccbluex.liquidbounce.integration.task.TaskProgressScreen
 import net.ccbluex.liquidbounce.integration.theme.ThemeManager
 import net.ccbluex.liquidbounce.lang.LanguageManager
+import net.ccbluex.liquidbounce.lang.translation
 import net.ccbluex.liquidbounce.render.FontManager
 import net.ccbluex.liquidbounce.render.HAS_AMD_VEGA_APU
 import net.ccbluex.liquidbounce.render.atlas.ItemImageAtlas
 import net.ccbluex.liquidbounce.render.engine.BlurEffectRenderer
+import net.ccbluex.liquidbounce.render.gui.ItemStackListRenderer
+import net.ccbluex.liquidbounce.render.gui.indicator.IndicatorRenderer
 import net.ccbluex.liquidbounce.utils.aiming.PostRotationExecutor
 import net.ccbluex.liquidbounce.utils.aiming.RotationManager
 import net.ccbluex.liquidbounce.utils.block.ChunkScanner
 import net.ccbluex.liquidbounce.utils.client.GitInfo
 import net.ccbluex.liquidbounce.utils.client.InteractionTracker
+import net.ccbluex.liquidbounce.utils.client.KillDeathTracker
+import net.ccbluex.liquidbounce.utils.client.PlayerStatisticsTracker
 import net.ccbluex.liquidbounce.utils.client.ServerObserver
+import net.ccbluex.liquidbounce.utils.client.Timer
 import net.ccbluex.liquidbounce.utils.client.clientIdentifier
 import net.ccbluex.liquidbounce.utils.client.error.ErrorHandler
 import net.ccbluex.liquidbounce.utils.client.mc
 import net.ccbluex.liquidbounce.utils.combat.CombatManager
+import net.ccbluex.liquidbounce.utils.combat.TotemPopTracker
 import net.ccbluex.liquidbounce.utils.entity.RenderedEntities
 import net.ccbluex.liquidbounce.utils.input.InputTracker
 import net.ccbluex.liquidbounce.utils.inventory.EnderChestInventoryTracker
 import net.ccbluex.liquidbounce.utils.inventory.InventoryManager
+import net.ccbluex.liquidbounce.utils.io.readText
 import net.ccbluex.liquidbounce.utils.kotlin.EventPriorityConvention.FIRST_PRIORITY
+import net.ccbluex.liquidbounce.utils.navigation.teleport.TeleportManager
+import net.ccbluex.liquidbounce.utils.network.LocalPlayerFallDamageTracker
 import net.ccbluex.liquidbounce.utils.network.PositionPacketSeparator
 import net.minecraft.resources.Identifier
 import net.minecraft.server.packs.resources.PreparableReloadListener
@@ -103,6 +113,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
+import net.minecraft.util.Unit as MinecraftUnit
 
 /**
  * LiquidBounce
@@ -120,10 +131,6 @@ object LiquidBounce : EventListener {
      */
     const val CLIENT_NAME = "LiquidBounce"
     const val CLIENT_AUTHOR = "CCBlueX"
-
-    // ========== Android 开关：硬编码为 true，替换缺失的 PlatformUtils ==========
-    private const val ANDROID_BUILD = true
-    // ====================================================================
 
     private object Client : Config("Client") {
         val version = text("Version", GitInfo.version())
@@ -165,6 +172,13 @@ object LiquidBounce : EventListener {
      */
     val logger get() = net.ccbluex.liquidbounce.utils.client.logger
 
+    // ========== PojavBounceNew (Android) 开关：硬编码 true, 跳过浏览器/主题/互操作 ==========
+    private const val ANDROID_BUILD = true
+
+    /** 【NEW】供 Java/其他文件查询 Android 构建标记 */
+    @JvmStatic
+    val isAndroidBuild: Boolean get() = ANDROID_BUILD
+
     var taskManager: TaskManager? = null
 
     var isInitialized = false
@@ -197,7 +211,7 @@ object LiquidBounce : EventListener {
      */
     @JvmStatic
     fun resourceToString(path: String): String =
-        resource(path).use { it.bufferedReader().readText() }
+        resource(path).use { it.readText() }
 
     /**
      * Initializes the client, called when
@@ -280,9 +294,13 @@ object LiquidBounce : EventListener {
         // Utility managers
         RotationManager
         BlinkManager
+        Timer
+        LocalPlayerFallDamageTracker
         PositionPacketSeparator
+        TeleportManager
         InteractionTracker
         CombatManager
+        TotemPopTracker
         FriendManager
         InventoryManager
         EnderChestInventoryTracker
@@ -294,7 +312,11 @@ object LiquidBounce : EventListener {
         ConfigSystem.root(ConfigTracker)
         PostRotationExecutor
         ServerObserver
+        KillDeathTracker
+        PlayerStatisticsTracker
         ItemImageAtlas
+        ItemStackListRenderer
+        IndicatorRenderer
 
         AddonManager.discover()
     }
@@ -320,63 +342,72 @@ object LiquidBounce : EventListener {
         dispatcher: CoroutineDispatcher,
     ) = withContext(dispatcher) {
         logger.info("Initializing API...")
-        // Lookup API config
-        ApiConfig.config
+        if (ApiConfig.isSkipping) {
+            logger.warn("Environment variable 'LB_API_SKIP' is set to 'true'.")
+        } else {
+            // Lookup API config
+            ApiConfig.config
+        }
 
         supervisorScope {
             launch {
                 // Load translations
                 LanguageManager.loadDefault()
             }
-            launch {
-                val update = withTimeoutOrNull(8.seconds) { ClientUpdate.update.await() } ?: return@launch
-                logger.info("[Update] Update available: $clientVersion -> ${update.lbVersion}")
+            if (!ApiConfig.isSkipping) {
+                requestApi()
             }
             launch {
-                // Load cosmetics
-                CosmeticService.refreshCarriers(force = true) {
-                    logger.info("Successfully loaded ${CosmeticService.carriers.size} cosmetics carriers.")
-                }
-            }
-            launch {
-                // Download player heads
-                HeadsCreativeModeTab.heads.getFinalState()
-            }
-            launch {
-                MarketplaceConfigs.refresh()
-            }
-            launch {
-                MarketplaceItems.refresh()
-            }
-            launch {
-                MarketplaceManager.fillAuthors()
-            }
-            launch {
-                IpInfoApi.original
-            }
-            launch {
-                ConfigSystem.load(ClientAccountManager)
-                if (ClientAccount.ENV_ACCOUNT != null) {
-                    ClientAccountManager.clientAccount = ClientAccount.ENV_ACCOUNT
-                }
-
-                if (ClientAccountManager.clientAccount != ClientAccount.EMPTY_ACCOUNT) {
-                    runCatching {
-                        ClientAccountManager.clientAccount.renew()
-                    }.onFailure {
-                        logger.error("Failed to renew client account token.", it)
-                        if (it.httpException?.isInvalidGrant == true) {
-                            ClientAccountManager.clientAccount = ClientAccount.EMPTY_ACCOUNT
-                            ConfigSystem.store(ClientAccountManager)
-                        }
-                    }.onSuccess {
-                        logger.info("Successfully renewed client account token.")
-                    }
-                }
+                restoreClientAccount()
             }
         }
 
         logger.info("API initialization done.")
+    }
+
+    private fun CoroutineScope.requestApi() {
+        launch {
+            val update = withTimeoutOrNull(8.seconds) { ClientUpdate.update.await() } ?: return@launch
+            logger.info("[Update] Update available: $clientVersion -> ${update.lbVersion}")
+        }
+        launch {
+            // Load cosmetics
+            CosmeticService.refreshCarriers(force = true)
+        }
+        launch {
+            MarketplaceConfigs.refresh()
+        }
+        launch {
+            MarketplaceItems.refresh()
+        }
+        launch {
+            MarketplaceManager.updateMissingAuthors()
+        }
+        launch {
+            IpInfoApi.original
+        }
+    }
+
+    private suspend fun restoreClientAccount() {
+        ConfigSystem.load(ClientAccountManager)
+        if (ClientAccount.ENV_ACCOUNT != null) {
+            ClientAccountManager.clientAccount = ClientAccount.ENV_ACCOUNT
+        }
+
+        if (ClientAccountManager.clientAccount != ClientAccount.EMPTY_ACCOUNT && !ApiConfig.isSkipping) {
+            runCatching {
+                ClientAccountManager.clientAccount.renew()
+            }.onFailure {
+                logger.error("Failed to renew client account token.", it)
+                if (it.httpException?.isInvalidGrant == true) {
+                    ClientAccountManager.clientAccount = ClientAccount.EMPTY_ACCOUNT
+                    ConfigSystem.store(ClientAccountManager)
+                }
+            }.onSuccess {
+                logger.info("Successfully renewed client account token.")
+            }
+        }
+        ClientAccountManager.restored.complete(Unit)
     }
 
     /**
@@ -388,7 +419,7 @@ object LiquidBounce : EventListener {
     ) = withContext(dispatcher) {
         RenderSystem.assertOnRenderThread()
 
-        // Android 构建跳过所有与浏览器/服务器交互相关的代码，避免崩溃
+        // PojavBounceNew (Android): 跳过所有与浏览器/主题/互操作相关的代码, 避免崩溃
         if (!ANDROID_BUILD) {
             BrowserBackendManager.init()
             ClientInteropServer.start()
@@ -412,12 +443,23 @@ object LiquidBounce : EventListener {
             ConfigSystem.load(GlobalManager)
         }
 
-        if (!ANDROID_BUILD) {
-            taskManager = TaskManager(ioScope).apply {
-                // Either immediately starts browser or spawns a task to request browser dependencies,
-                // and then starts the browser through render thread.
-                BrowserBackendManager.makeDependenciesAvailable(this)
+        // 【FIX AI 转头】Android: 上面整个 TaskManager 块被跳过, DeepLearningEngine.init
+        // 从未被调用 → isInitialized 永远 false。这里直接标记纯 Java 回退模型就绪
+        // (TwoDimensionalRegressionModel 的启发式/线性回归推理与机上训练不依赖 DJL 引擎)。
+        if (ANDROID_BUILD) {
+            DeepLearningEngine.markInitialized()
+            logger.info("Deep learning ready in pure-Java fallback mode (Android).")
+        }
 
+        if (!ANDROID_BUILD) {
+        taskManager = TaskManager(ioScope).apply {
+            // Either immediately starts browser or spawns a task to request browser dependencies,
+            // and then starts the browser through render thread.
+            BrowserBackendManager.makeDependenciesAvailable(this)
+
+            if (DeepLearningEngine.isSkipping) {
+                logger.warn("Environment variable 'LB_DEEPLEARNING_SKIP' is set to 'true'.")
+            } else {
                 // Initialize deep learning engine as task, because we cannot know if DJL will request
                 // resources from the internet.
                 launch("Deep Learning") { task ->
@@ -434,7 +476,9 @@ object LiquidBounce : EventListener {
                         logger.info("Failed to initialize deep learning.", exception)
                     }
                 }
+            }
 
+            if (!ApiConfig.isSkipping) {
                 launch("Marketplace") { task ->
                     runCatching {
                         MarketplaceManager.updateAll(task)
@@ -445,8 +489,9 @@ object LiquidBounce : EventListener {
                     task.isCompleted = true
                 }
             }
+        }
         } else {
-            // Android 下直接设为 null，极简初始化
+            // PojavBounceNew (Android): 禁用 mcef/浏览器/深度学习任务, 极简初始化
             taskManager = null
         }
 
@@ -473,7 +518,7 @@ object LiquidBounce : EventListener {
         FontManager.closeGlyphManager()
         EventManager.unregisterAll()
 
-        // Shutdown HTTP server (Android 跳过)
+        // Shutdown HTTP server (PojavBounceNew Android 跳过)
         if (!ANDROID_BUILD) {
             ioScope.launch {
                 ClientInteropServer.stop()
@@ -485,8 +530,6 @@ object LiquidBounce : EventListener {
 
         // Save all configurations
         ConfigSystem.storeAll()
-
-        // Shutdown browser (Android 跳过 - 已在上面处理)
     }
 
     /**
@@ -504,16 +547,14 @@ object LiquidBounce : EventListener {
             logger.info("Screen Resolution: ${mc.window.screenWidth}x${mc.window.screenHeight}")
             logger.info("Refresh Rate: ${mc.window.activeVideoMode?.refreshRate} Hz")
 
-            if (ANDROID_BUILD) {
-                logger.info("Android detected! Running on PojavLauncher/ZalithLauncher.")
-                logger.info("Some features (JCEF, Discord IPC, Deep Learning) will be disabled.")
-            }
-
-            // 注册自定义主界面按钮 (ThemeMod 移植)
+            // PojavBounceNew: 注册自定义主界面 (原生 ClickGUI 主题)
             net.ccbluex.liquidbounce.integration.title.TitleScreenHook.register()
 
             // Initialize event manager
             EventManager
+
+            // Minecraft Agent's blocks and items, from the frozen registries
+            defineGameTypes()
 
             // Register resource reloader
             val resourceManager = mc.resourceManager
@@ -537,8 +578,7 @@ object LiquidBounce : EventListener {
                     }
                 }
             }
-
-            // Android: 反射注销 ScreenManager，彻底阻止 WebUI 报错
+            // PojavBounceNew (Android): 反射注销 ScreenManager, 彻底阻止 WebUI 报错
             if (ANDROID_BUILD) {
                 try {
                     val screenManagerClass = Class.forName("net.ccbluex.liquidbounce.integration.screen.ScreenManager")
@@ -556,7 +596,7 @@ object LiquidBounce : EventListener {
 
     @Suppress("unused")
     private val screenHandler = handler<ScreenEvent>(priority = FIRST_PRIORITY) { event ->
-        if (ANDROID_BUILD) return@handler // Android: 不需要 TaskProgressScreen 逻辑
+        if (ANDROID_BUILD) return@handler // PojavBounceNew: 不需要 TaskProgressScreen/浏览器选择逻辑
 
         val taskManager = taskManager ?: return@handler
 
@@ -571,7 +611,7 @@ object LiquidBounce : EventListener {
 
         if (!taskManager.isCompleted && event.screen !is TaskProgressScreen) {
             event.cancelEvent()
-            mc.gui.setScreen(TaskProgressScreen("Loading Required Libraries", taskManager))
+            mc.gui.setScreen(TaskProgressScreen(translation("liquidbounce.splash.loadingLibraries"), taskManager))
         }
     }
 
@@ -591,7 +631,7 @@ object LiquidBounce : EventListener {
             synchronizer: PreparableReloadListener.PreparationBarrier,
             applyExecutor: Executor
         ): CompletableFuture<Void> {
-            return synchronizer.wait(net.minecraft.util.Unit.INSTANCE)
+            return synchronizer.wait(MinecraftUnit.INSTANCE)
                 .thenCompose {
                     val prepareDispatcher = prepareExecutor.asCoroutineDispatcher()
                     val applyDispatcher = applyExecutor.asCoroutineDispatcher()

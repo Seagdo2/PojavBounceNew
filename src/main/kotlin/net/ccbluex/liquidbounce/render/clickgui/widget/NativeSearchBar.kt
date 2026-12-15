@@ -8,13 +8,17 @@
  */
 package net.ccbluex.liquidbounce.render.clickgui.widget
 
-import com.mojang.blaze3d.platform.InputConstants
 import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.modules.render.ModuleClickGui
+import com.mojang.blaze3d.platform.InputConstants
 import net.ccbluex.liquidbounce.render.clickgui.ClickGuiPalette
 import net.ccbluex.liquidbounce.render.clickgui.GuiRender2D
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.input.CharacterEvent
+import net.minecraft.client.input.KeyEvent
+import net.minecraft.network.chat.Component
 
 class NativeSearchBar(
     private val allModules: () -> Collection<ClientModule>,
@@ -37,7 +41,41 @@ class NativeSearchBar(
 
     var query: String = ""
         private set
-    var focused: Boolean = false
+
+    /**
+     * 【FIX 输入法】输入逻辑改用原版 EditBox(与 26.3 世界存档搜索框同一套):
+     * 通过 setResponder 回写 query, charTyped/keyPressed 走 EditBox 标准管线,
+     * 输入法(IME)提交的文本可以正常进入搜索框。
+     */
+    private var editBox: EditBox? = null
+
+    var focused: Boolean
+        get() = editBox?.isFocused ?: false
+        set(value) {
+            editBox?.setFocused(value)
+        }
+
+    /** 由 NativeClickGuiScreen.init() 调用 (需要 Font) */
+    fun initBox() {
+        if (editBox != null) return
+        val font = Minecraft.getInstance().font
+        val box = EditBox(font, 0, TOP, WIDTH, HEIGHT, Component.literal("Search modules..."))
+        box.setBordered(false)
+        box.setMaxLength(48)
+        box.setTextColor(ClickGuiPalette.TEXT)
+        box.setResponder { value ->
+            if (query != value) {
+                query = value
+                refresh()
+            }
+        }
+        editBox = box
+    }
+
+    /** 每帧同步位置(窗口/缩放变化时保持对齐) */
+    private fun syncBoxPosition(screenWidth: Int) {
+        editBox?.setPosition(centerX(screenWidth), TOP)
+    }
 
     private var results: List<ClientModule> = emptyList()
 
@@ -75,7 +113,9 @@ class NativeSearchBar(
         }
 
         val font = Minecraft.getInstance().font
-        val shown = if (query.isEmpty() && !focused) "\u00A77Search modules..." else query + if (focused) "\u00A77_" else ""
+        syncBoxPosition(screenWidth)
+        val value = editBox?.getValue() ?: ""
+        val shown = if (value.isEmpty() && !focused) "\u00A77Search modules..." else value + if (focused) "\u00A77_" else ""
         gfx.text(font, shown, x + 16, y + (HEIGHT - font.lineHeight) / 2, ClickGuiPalette.TEXT, false)
 
         if (!hasResults) return
@@ -130,40 +170,22 @@ class NativeSearchBar(
         return false
     }
 
-    fun charTyped(chr: Char): Boolean {
+    fun charTyped(event: CharacterEvent): Boolean {
         if (!focused) return false
-        // Ignore control chars (backspace is handled in keyPressed)
-        if (chr.isISOControl()) return true
-        query += chr
-        refresh()
-        return true
+        return runCatching { editBox?.charTyped(event) ?: false }.getOrDefault(false)
     }
 
     /**
      * Accept SDL scancode ([key]), platform keycode ([keycode]), and legacy GLFW
      * codes so backspace/escape work on desktop 26.3, Pojav, and mixed builds.
      */
-    fun keyPressed(key: Int, keycode: Int = -1): Boolean {
+    fun keyPressed(event: KeyEvent): Boolean {
         if (!focused) return false
-        val backspace =
-            key == InputConstants.KEY_BACKSPACE ||
-            keycode == InputConstants.KEYCODE_BACKSPACE ||
-            key == 259 // legacy GLFW
-        val delete =
-            key == InputConstants.KEY_DELETE ||
-            keycode == InputConstants.KEYCODE_DELETE ||
-            key == 261
-        val escape =
-            key == InputConstants.KEY_ESCAPE ||
-            key == 256 // legacy GLFW
 
-        if ((backspace || delete) && query.isNotEmpty()) {
-            query = query.dropLast(1)
-            refresh()
-            return true
-        }
-        if (escape) {
+        // ESC: 有内容先清空, 再失焦 (原版搜索框行为)
+        if (event.key == 256) {
             if (query.isNotEmpty()) {
+                editBox?.setValue("")
                 query = ""
                 refresh()
             } else {
@@ -171,15 +193,8 @@ class NativeSearchBar(
             }
             return true
         }
-        return false
+
+        return runCatching { editBox?.keyPressed(event) ?: false }.getOrDefault(false)
     }
 
-    /** 接收 IME preedit 文本 (Android 输入法在提交前走 preedit 而非 textInput) */
-    fun preeditUpdated(text: String): Boolean {
-        if (!focused) return false
-        if (text.isBlank()) return true
-        query = text  // 直接替换为 preedit 内容
-        refresh()
-        return true
-    }
 }

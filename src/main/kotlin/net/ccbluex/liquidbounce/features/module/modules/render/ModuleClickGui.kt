@@ -18,6 +18,7 @@ import net.ccbluex.liquidbounce.features.addon.AddonApi
 import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
 import net.ccbluex.liquidbounce.render.clickgui.ClickGuiPalette
+import net.ccbluex.liquidbounce.render.engine.type.Color4b
 import net.ccbluex.liquidbounce.render.clickgui.NativeClickGuiScreen
 import net.ccbluex.liquidbounce.utils.client.inGame
 import net.ccbluex.liquidbounce.utils.client.mc
@@ -110,6 +111,15 @@ object ModuleClickGui :
     /** No-op: native screen reads config live. Kept for AddonApi call sites. */
     fun invalidate() {}
 
+    // 【NEW】ClickGUI 颜色调色盘 (扁平设置, 与其他模块颜色设置同一条渲染管线, 修复按钮消失)
+    val accentSetting by color("Accent", Color4b(70, 119, 255)).onChanged { ClickGuiPalette.invalidate() }
+    val accentHoverSetting by color("AccentHover", Color4b(57, 98, 209)).onChanged { ClickGuiPalette.invalidate() }
+    val textSetting by color("Text", Color4b(255, 255, 255)).onChanged { ClickGuiPalette.invalidate() }
+    val textDimmedSetting by color("TextDimmed", Color4b(211, 211, 211)).onChanged { ClickGuiPalette.invalidate() }
+    val headerBgSetting by color("PanelHeader", Color4b(0, 0, 0, 90)).onChanged { ClickGuiPalette.invalidate() }
+    val bodyBgSetting by color("PanelBody", Color4b(0, 0, 0, 140)).onChanged { ClickGuiPalette.invalidate() }
+    val moduleEnabledSetting by color("ModuleEnabled", Color4b(70, 119, 255)).onChanged { ClickGuiPalette.invalidate() }
+
     object Snapping : ToggleableValueGroup(this, "Snapping", true) {
 
         val gridSize by int("GridSize", 10, 1..100, "px").onChanged {
@@ -125,6 +135,7 @@ object ModuleClickGui :
 
     init {
         tree(Snapping)
+        ClickGuiPalette.invalidate()
     }
 
     override fun onEnabled() {

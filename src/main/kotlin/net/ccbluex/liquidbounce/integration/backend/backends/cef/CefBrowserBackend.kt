@@ -112,7 +112,7 @@ class CefBrowserBackend : BrowserBackend, EventListener {
                     }.onFailure {
                         ErrorHandler.fatal(
                             error = it,
-                            quickFix = QuickFix.DOWNLOAD_JCEF_FAILED,
+                            quickFix = QuickFix(description = "Downloading JCEF failed"),
                             additionalMessage = "Downloading jcef"
                         )
                     }

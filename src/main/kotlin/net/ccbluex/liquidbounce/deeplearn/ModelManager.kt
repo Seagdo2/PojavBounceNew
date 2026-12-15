@@ -130,14 +130,27 @@ object ModelManager : EventListener, ValueGroup("AI") {
                     model.load()
                 }
             }.onFailure { error ->
-                logger.error("Failed to load model '${model.name}'.", error)
-                model.close()
+                // PojavBounceNew (Android): TFLite 不支持动态构建的 MLP 块,
+                // 保留模型并让其使用纯 Java 回退预测器 (与 0.37.1 一致)
+                val isDynamicBlockIssue = error is UnsupportedOperationException &&
+                    error.message?.contains("dynamic blocks", ignoreCase = true) == true
+                if (isDynamicBlockIssue) {
+                    logger.warn(
+                        "Model '${model.name}' is not compatible with TFLite dynamic blocks. " +
+                            "Using Android-compatible fallback predictor for this model."
+                    )
+                } else {
+                    logger.error("Failed to load model '${model.name}'.", error)
+                }
             }.onSuccess { time ->
                 logger.info("Loaded model '${model.name}' in ${time.inWholeMilliseconds}ms.")
-            }.getOrNull()?.let { model }
+            }
+            model
         }
 
-        check(loadedModels.isNotEmpty()) { "No combat models could be loaded" }
+        if (loadedModels.isEmpty()) {
+            logger.warn("No built-in AI model could be loaded; using fallback predictor modes.")
+        }
         return loadedModels
     }
 

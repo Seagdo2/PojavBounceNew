@@ -107,8 +107,63 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
 
     // —— 布局 (支持正负数: 负数 = 从屏幕右/下边缘回退) ——
     private val side by enumChoice("Side", Side.RIGHT)
-    private val offsetX by int("Offset X", 4, 0..200)
-    private val offsetY by int("Offset Y", 4, 0..200)
+    private val offsetX by int("Offset X", 4, -2000..2000)
+    private val offsetY by int("Offset Y", 4, -2000..2000)
+
+    // ------------------------------------------------------------ 【NEW】HUD 编辑器拖拽支持
+    private const val PREVIEW_W = 150
+    private const val PREVIEW_H = 90
+
+    private fun <T : Any> valueByName(name: String): net.ccbluex.liquidbounce.config.types.Value<T> =
+        @Suppress("UNCHECKED_CAST")
+        (get().firstOrNull { it.name == name } as? net.ccbluex.liquidbounce.config.types.Value<T>
+            ?: error("Setting '$name' not found"))
+
+    /** HUD 编辑器: 当前预览框左上角 X (logical) */
+    fun currentPreviewX(screenW: Int): Float =
+        resolveX(offsetX, previewWidth().toInt(), side == Side.RIGHT, screenW).toFloat()
+
+    /** HUD 编辑器: 当前预览框左上角 Y (logical) */
+    fun currentPreviewY(screenH: Int): Float =
+        resolveY(offsetY, previewHeight().toInt(), screenH).toFloat()
+
+    fun previewScale(): Float = customScale
+
+    fun applyPreviewScale(scale: Float) {
+        @Suppress("UNCHECKED_CAST")
+        (get().firstOrNull { it.name == "Scale" } as? net.ccbluex.liquidbounce.config.types.RangedValue<Float>)
+            ?.set(scale.coerceIn(0.5f, 3f))
+    }
+
+    /**
+     * HUD 编辑器: 拖拽落点写回 (side / offsetX / offsetY), ConfigSystem 自动持久化
+     *
+     * 【FIX 缩放<1 拖到最右反转】
+     * 旧实现直接把 `screenW - x - scaledW` 写进 Offset X。缩放小于 1 时 scaledW 很小，
+     * 手指很容易拖到 `x > screenW - scaledW`，算出来的偏移变成**负数**；
+     * 而 resolveX 里「负偏移」是另一套语义（= 从屏幕右缘回退），元素于是瞬间跳到别处，
+     * 表现为"拖到最右边就翻转/镜像"。
+     *
+     * 修法：先把落点钳进「元素完整可见」的合法区间再换算，偏移永远 >= 0；
+     * 负偏移只保留给用户在设置里手动写，拖拽不会产生。
+     */
+    fun applyPreviewDrag(x: Int, y: Int, screenW: Int, screenH: Int) {
+        val scaledW = previewWidth().toInt().coerceAtLeast(1)
+        val scaledH = previewHeight().toInt().coerceAtLeast(1)
+        val right = side == Side.RIGHT
+
+        val cx = x.coerceIn(0, (screenW - scaledW).coerceAtLeast(0))
+        val cy = y.coerceIn(0, (screenH - scaledH).coerceAtLeast(0))
+
+        val nx = if (right) (screenW - cx - scaledW).coerceAtLeast(0) else cx
+        valueByName<Int>("Offset X").set(nx.coerceIn(0, 2000))
+        valueByName<Int>("Offset Y").set(cy.coerceIn(0, 2000))
+    }
+
+    /** 【FIX】预览框宽度 = 基础宽 * 当前 Scale (与正式渲染一致) */
+    fun previewWidth(): Float = PREVIEW_W * customScale
+
+    fun previewHeight(): Float = PREVIEW_H * customScale
     private val spacing by int("Spacing", 0, 0..12)
     private val padding by int("Padding", 0, 0..16)
     private val customScale by float("Scale", 1.0f, 0.5f..3.0f)
@@ -140,11 +195,11 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
 
     // —— 【ModuleArrayList_9】Custom2 自定义多色流水渐变 (仿 RAINBOW_TEXT 同帧多色流动) ——
     // 颜色数量(1~7): 渲染时只使用前 N 个 Color, 多余的调色板不参与渐变
-    private val custom2ColorCount by int("C2 Color Count", 2, 1..7)
+    private val custom2ColorCount by int("C2 Color Count", 3, 1..7)
     // 调色板 Color1~Color7 (与 Count 配合: Count=2 时只用 Color1/Color2)
-    private val custom2Color1 by color("C2 Color 1", Color4b(0x99, 0x33, 0xFF)) // 紫
-    private val custom2Color2 by color("C2 Color 2", Color4b(0xFF, 0x33, 0x99)) // 蓝
-    private val custom2Color3 by color("C2 Color 3", Color4b(0x33, 0xFF, 0x66)) // 绿
+    private val custom2Color1 by color("C2 Color 1", Color4b(0xFF, 0x30, 0x30)) // 红
+    private val custom2Color2 by color("C2 Color 2", Color4b(0xFF, 0x99, 0x00)) // 橙
+    private val custom2Color3 by color("C2 Color 3", Color4b(0xFF, 0xFF, 0xFF)) // 白
     private val custom2Color4 by color("C2 Color 4", Color4b(0xFF, 0xFF, 0x33)) // 黄
     private val custom2Color5 by color("C2 Color 5", Color4b(0xFF, 0x99, 0x33)) // 橙
     private val custom2Color6 by color("C2 Color 6", Color4b(0xFF, 0x33, 0x99)) // 玫红
@@ -159,6 +214,11 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
     private val barWidth by int("Bar Width", 2, 0..8)
     private val barCustomColor by color("Bar Color", Color4b.WHITE)
     private val barSide by enumChoice("Bar Side", BarSide.LEFT)
+
+    // —— Tags 模式名显示 ——
+    private val tagsEnabled by boolean("Tags", true)
+    private val tagsColor by color("Tags Color", Color4b.WHITE)
+    private val tagsGlow by boolean("Tags Glow", false)
 
     // —— 动画 ——
     private val animationSpeed by float("Animation Speed", 50f, 1f..50f)
@@ -206,9 +266,31 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
 
     /* ============================= 内部状态 ============================= */
 
-    private class Animation(var y: Float, var slide: Float)
-    private data class Entry(val module: ClientModule, val text: String, val width: Int, val height: Int)
-    private data class Drawn(val entry: Entry, val y: Float, val x: Float, val color: Color4b)
+    private class Animation(var y: Float, var slide: Float, var alpha: Float = 0f)
+    private data class Entry(
+        val module: ClientModule,
+        val text: String,
+        val width: Int,
+        val height: Int,
+        val tag: String? = null,
+    )
+    private data class Drawn(
+        val entry: Entry, val y: Float, val x: Float, val color: Color4b,
+        val alpha: Float = 1f,
+    )
+
+    /** 离场行：关闭时不做淡出，只把 slide 反向收回（开启动画的逆播放），收到 0 就移除。 */
+    private class Leaving(val entry: Entry, val index: Int)
+
+    /** 模块当前选择的模式名 (Tags 用): 优先直接的 ModeValueGroup, 其次单个 ChoiceListValue */
+    private fun modeTagOf(module: ClientModule): String? {
+        val direct = module.get().toList()
+        direct.filterIsInstance<net.ccbluex.liquidbounce.config.types.group.ModeValueGroup<*>>()
+            .firstOrNull()?.let { return it.activeMode.tag }
+        direct.filterIsInstance<net.ccbluex.liquidbounce.config.types.list.ChoiceListValue<*>>()
+            .firstOrNull()?.let { choice -> (choice.get() as? Tagged)?.let { return it.tag } }
+        return null
+    }
 
     private data class ItemLayout(
         val barX: Float, val textX: Float, val textY: Float,
@@ -216,6 +298,9 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
     )
 
     private val animations = HashMap<ClientModule, Animation>()
+    private val leaving = LinkedHashMap<ClientModule, Leaving>()
+    private val lastEntries = HashMap<ClientModule, Entry>()
+    private val lastIndex = HashMap<ClientModule, Int>()
     private var lastFrameNs = 0L
 
     private data class RectF(val x1: Float, val y1: Float, val x2: Float, val y2: Float)
@@ -251,7 +336,7 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
             val w = range * 0.55f
             ctx.drawRoundedRect(
                 x1 - w + offX, y1 - w + offY, x2 + w + offX, y2 + w + offY,
-                w * 0.5f, Color4b.TRANSPARENT, color.alpha((strength * 255).roundToInt().coerceIn(0, 255)), w,
+                w * 0.5f, Color4b.TRANSPARENT, null, color.alpha((strength * 255).roundToInt().coerceIn(0, 255)), w,
             )
             return
         }
@@ -262,7 +347,7 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
             val off = w * 0.5f
             ctx.drawRoundedRect(
                 x1 - off + offX, y1 - off + offY, x2 + off + offX, y2 + off + offY,
-                w * 0.5f, Color4b.TRANSPARENT, color.alpha(a), w,
+                w * 0.5f, Color4b.TRANSPARENT, null, color.alpha(a), w,
             )
         }
     }
@@ -279,7 +364,7 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
             val w = range * 0.55f
             ctx.drawRoundedRect(
                 x1 - w + offX, y1 - w + offY, x2 + w + offX, y2 + w + offY,
-                w * 0.5f, Color4b.TRANSPARENT, shadowColor.alpha((strength * 255).roundToInt().coerceIn(0, 255)), w,
+                w * 0.5f, Color4b.TRANSPARENT, null, shadowColor.alpha((strength * 255).roundToInt().coerceIn(0, 255)), w,
             )
             return
         }
@@ -290,7 +375,7 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
             val off = w * 0.5f
             ctx.drawRoundedRect(
                 x1 - off + offX, y1 - off + offY, x2 + off + offX, y2 + off + offY,
-                w * 0.5f, Color4b.TRANSPARENT, shadowColor.alpha(a), w,
+                w * 0.5f, Color4b.TRANSPARENT, null, shadowColor.alpha(a), w,
             )
         }
     }
@@ -329,7 +414,9 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
             0.016f
         }
         lastFrameNs = now
-        val smoothing = (1f - exp(-animationSpeed * frameTime)).coerceIn(0f, 1f)
+        // 【FIX】指数收敛 + 上下限：速度滑块拉到底也不会"卡住不动"，
+        // 帧率抖动时也不会一帧跳完（上一版在这里叠了两层 dt，慢到不可用）。
+        val smoothing = (1f - exp(-animationSpeed * frameTime)).coerceIn(0.18f, 0.90f)
 
         // ----- 水印（在列表之前）-----
         if (waterMarkEnabled) renderWaterMark(context, font)
@@ -339,45 +426,94 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
             .filter { it.enabled && !it.hidden && (showSelf || it !== this) }
             .toList()
 
-        animations.keys.retainAll(modules)
-
-        // 排序：按像素宽度从长到短
-        modules = when (sortMode) {
-            SortMode.LENGTH -> modules.sortedByDescending { mod ->
-                val displayName = if (upperCase) mod.name.uppercase() else mod.name
-                font.width(displayName)
+        // 【NEW】先记录"刚被关掉"的模块，交给离场动画收尾，而不是 retainAll 直接抹掉。
+        val enabledSet = modules.toHashSet()
+        // 模块被重新打开时就地复活，撤掉它的离场行，避免一帧里出现两条同样的名字
+        leaving.keys.removeAll { it in enabledSet }
+        for ((module, anim) in animations.entries.toList()) {
+            if (module in enabledSet) continue
+            // 已在离场：保留原 Animation，slide 从当前值往 0 收（= 开启动画的逆播放）
+            if (module in leaving) continue
+            val cached = lastEntries[module]
+            // 没开 Slide In 就没有"开启动画"可逆，直接移除
+            if (cached != null && slideIn && anim.slide > 0.02f) {
+                leaving[module] = Leaving(cached, lastIndex[module] ?: Int.MAX_VALUE)
+            } else {
+                animations.remove(module)
+                lastEntries.remove(module)
+                lastIndex.remove(module)
             }
-            SortMode.ALPHABETICAL -> modules.sortedBy { it.name.lowercase() }
-            SortMode.NONE -> modules
         }
 
-        if (modules.isEmpty()) return@handler
+        val fontHeight = font.lineHeight
+
+        // 构建条目 (【NEW】Tags: 模块名后空一格显示当前模式名)
+        val entriesAll = modules.map { module ->
+            val text = if (upperCase) module.name.uppercase() else module.name
+            val tag = if (tagsEnabled) modeTagOf(module) else null
+            val tagText = tag?.let { " $it" }
+            val width = net.ccbluex.liquidbounce.render.clickgui.ClickGuiTextCache.width(font, text) + (tagText?.let { net.ccbluex.liquidbounce.render.clickgui.ClickGuiTextCache.width(font, it) + 2 } ?: 0)
+            Entry(module, text, width, fontHeight + 4, tagText)
+        }
+
+        // 【FIX】排序: LENGTH 模式按"含 Tags 的条目总宽"从长到短 (原实现只按模块名宽度,
+        // 开启 Tags 后因模式名宽度不同导致视觉上杂乱无章)
+        val entries = when (sortMode) {
+            SortMode.LENGTH -> entriesAll.sortedByDescending { it.width }
+            SortMode.ALPHABETICAL -> entriesAll.sortedBy { it.module.name.lowercase() }
+            SortMode.NONE -> entriesAll
+        }
+
+        // 缓存当前条目，供关闭那一帧取文本宽度（关闭后模块已不在列表里，量不出来）
+        entriesAll.forEach { lastEntries[it.module] = it }
+
+        if (entries.isEmpty() && leaving.isEmpty()) return@handler
 
         val screenWidth = mc.window.guiScaledWidth
         val screenHeight = mc.window.guiScaledHeight
-        val fontHeight = font.lineHeight
-
-        // 构建条目
-        val entries = modules.map { module ->
-            val text = if (upperCase) module.name.uppercase() else module.name
-            Entry(module, text, font.width(text), fontHeight + 4)
-        }
 
         val barEnabled = barMode != BarMode.NONE && barWidth > 0
         val barGap = if (barEnabled) barWidth + 3f else 0f
 
-        val totalH = entries.sumOf { it.height + spacing } - (if (entries.isNotEmpty()) spacing else 0)
+        // 离场行留在它原来的槽位（不打乱其他行的排布），行高保持原样，只等 slide 收完
+        val layoutEntries = ArrayList<Entry>(entries.size + leaving.size)
+        if (leaving.isEmpty()) {
+            layoutEntries.addAll(entries)
+        } else {
+            val leavingAt = LinkedHashMap<Int, MutableList<Entry>>()
+            leaving.values.forEach { l ->
+                leavingAt.getOrPut(l.index.coerceIn(0, entries.size)) { mutableListOf() }.add(l.entry)
+            }
+            for (i in 0..entries.size) {
+                leavingAt[i]?.let { layoutEntries.addAll(it) }
+                if (i < entries.size) layoutEntries.add(entries[i])
+            }
+        }
+
+        val totalH = layoutEntries.sumOf { it.height + spacing } -
+            (if (layoutEntries.isNotEmpty()) spacing else 0)
         var cursorY = (if (offsetY < 0) screenHeight + offsetY - totalH else offsetY).toFloat()
 
         // 逐条目计算动画位置与颜色
         val drawn = mutableListOf<Drawn>()
-        entries.forEachIndexed { index, entry ->
+        val expiredLeaving = mutableListOf<ClientModule>()
+        layoutEntries.forEachIndexed { index, entry ->
             val targetY = cursorY
             cursorY += entry.height + spacing
 
-            val anim = animations.getOrPut(entry.module) { Animation(targetY, 0f) }
+            val isLeaving = entry.module in leaving
+            val anim = animations.getOrPut(entry.module) { Animation(targetY, 0f, 0f) }
             anim.y += (targetY - anim.y) * smoothing
-            anim.slide += (1f - anim.slide) * smoothing
+            // 开启：slide 0 → 1（从侧边滑入）；关闭：slide 1 → 0（同一速度反向滑出）
+            if (isLeaving) {
+                anim.slide += (0f - anim.slide) * smoothing
+                if (anim.slide <= 0.02f) {
+                    expiredLeaving += entry.module
+                    return@forEachIndexed
+                }
+            } else {
+                anim.slide += (1f - anim.slide) * smoothing
+            }
 
             val itemWidth = entry.width + barGap + padding * 2f
             val offX = resolveX(offsetX, itemWidth.roundToInt(), side == Side.RIGHT, screenWidth)
@@ -388,8 +524,21 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
                 else baseX - (1f - anim.slide) * slideDistance
             } else baseX
 
-            drawn += Drawn(entry, anim.y, x, resolveColor(index, anim.y))
+            val base = resolveColor(index, anim.y)
+            drawn += Drawn(entry, anim.y, x, base, 1f)
+            if (!isLeaving) lastIndex[entry.module] = index
         }
+
+        // slide 收完的行：连 Animation 一起回收，避免 HashMap 随开关次数增长
+        if (expiredLeaving.isNotEmpty()) {
+            expiredLeaving.forEach {
+                leaving.remove(it)
+                animations.remove(it)
+                lastEntries.remove(it)
+                lastIndex.remove(it)
+            }
+        }
+
 
         // 整体缩放
         context.pose().withPush {
@@ -446,7 +595,7 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
                                         (sTextY + shadowOffsetY).roundToInt(),
                                         shadowTextColor.argb, false,
                                     )
-                                    cx += font.width(chStr)
+                                    cx += net.ccbluex.liquidbounce.render.clickgui.ClickGuiTextCache.width(font, chStr)
                                 }
                             }
                             else -> {
@@ -499,7 +648,7 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
                         context.drawRoundedRect(
                             bX, bY, bX + bW, bY + bH,
                             backgroundRadius.toFloat() * sizeScale,
-                            bgColor, Color4b.TRANSPARENT, 0f
+                            bgColor, null, Color4b.TRANSPARENT, 0f
                         )
                     } else {
                         context.drawQuad(bX, bY, bX + bW, bY + bH, bgColor, Color4b.TRANSPARENT)
@@ -552,7 +701,7 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
                 // —— 发光 ——
                 if (glowEnabled) {
                     if (glowMode == GlowMode.MODULE || glowMode == GlowMode.BOTH) {
-                        val tw = font.width(d.entry.text).toFloat()
+                        val tw = net.ccbluex.liquidbounce.render.clickgui.ClickGuiTextCache.width(font, d.entry.text).toFloat()
                         val th = fontHeight.toFloat()
                         drawGlowEdge(
                             context,
@@ -571,6 +720,22 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
 
                 // 文字
                 context.text(font, d.entry.text, textX.roundToInt(), textY.roundToInt(), textDrawColor, textShadow)
+
+                // —— 【NEW】Tags: 模块名后空一格显示当前模式名 (纯白默认, 可调色/可发光) ——
+                val tagText = d.entry.tag
+                if (tagText != null) {
+                    val tagX = textX.roundToInt() + net.ccbluex.liquidbounce.render.clickgui.ClickGuiTextCache.width(font, d.entry.text) + 2
+                    val tagArgb = tagsColor.argb
+                    if (tagsGlow && glowEnabled) {
+                        drawGlowEdge(
+                            context,
+                            tagX.toFloat(), textY,
+                            tagX + net.ccbluex.liquidbounce.render.clickgui.ClickGuiTextCache.width(font, tagText).toFloat(), textY + fontHeight,
+                            tagsColor, glowOffsetX, glowOffsetY, glowStrength, glowDensity,
+                        )
+                    }
+                    context.text(font, tagText, tagX, textY.roundToInt(), tagArgb, textShadow)
+                }
 
                 drawnItemRects += RectF(bgX, bgY, bgX + bgW, bgY + bgH)
             }
@@ -608,7 +773,7 @@ object ModuleArrayList : ClientModule("ArrayList", ModuleCategories.RENDER) {
         ctx.drawRoundedRect(
             wmBgX, wmBgY, wmBgX + wmBgW, wmBgY + wmBgH,
             2f * wmScale,
-            Color4b(0, 0, 0, waterMarkBgAlpha), Color4b.TRANSPARENT, 0f
+            Color4b(0, 0, 0, waterMarkBgAlpha), null, Color4b.TRANSPARENT, 0f
         )
 
         val wmTime = (System.currentTimeMillis() % 100000) / 1000f
