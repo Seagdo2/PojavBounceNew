@@ -28,8 +28,8 @@
 |------|------|
 | 🎮 **原生 ClickGUI** | 纯 Kotlin 原生渲染的 ClickGUI，不依赖 JCEF 浏览器 |
 | 📱 **Android 全适配** | 禁用 JCEF/Discord RPC/DJL 等 PC 独有功能，避免崩溃 |
-| 🔤 **内置字体材质包** | 自带中文字体与 Emoji 纹理，无需额外安装 |
-| ⚡ **模块系统** | ArrayList、TargetInfo、Notifications、StatusBars 等实用模块 |
+| 🔤 **内置字体材质包** | 自带英文字体纹理，无需额外安装 |
+| ⚡ **模块系统** | ArrayList、InfoRender,SolsticeNotifications,Keybinds，一些skidedGP.Pro客户端模块 等实用模块 |
 | 🖥️ **原生 HUD** | 非 Web 的纯原生 HUD 渲染，性能更优 |
 | 🔧 **完整命令系统** | 支持通过聊天命令配置所有模块与设置 |
 
@@ -37,9 +37,9 @@
 
 | 贡献者 | 贡献占比 | 角色 |
 |--------|---------|------|
-| **Cleverpeople** | 50% | Rubbishy-LB 原作者 提供了一些视觉模块|
-| **Seagdo** (Bilibili) | 45% | Android 适配 · 功能移植与修复增强 · 项目维护 |
-| **Geda6** | 5% | 功能测试 · Bug 修复 |
+| **Cleverpeople** | 24% | Rubbishy-LB 原作者 提供了一些视觉模块|
+| **Seagdo** (Bilibili) | 75% | Android 适配 · 功能移植，功能skid，与修复增强 · 项目维护 |
+| **Geda6** | 1% | 功能测试 · Bug 修复 |
 
 > 开发工具：DeepSeekV4Pro,GLM-5.2等 AI 辅助编程
 
@@ -196,7 +196,7 @@ PojavBounceNew 使用 [Mixin](https://docs.spongepowered.org/5.1.0/en/plugin/int
 | 适配项 | 方案 |
 |-------|------|
 | JCEF 浏览器后端 | 禁用并替换为原生 Kotlin ClickGUI |
-| DJL 深度学习 | 禁用（无 ARM 原生库） |
+| DJL 深度学习 | 已适配 |
 | Discord RPC | 禁用（无 Android 原生库） |
 | AWT 字体渲染 | 捕获 HeadlessException，降级为默认值 |
 | MCEF HTTP 拦截器 | 改为反射加载，不存在时降级 |
